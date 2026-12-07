@@ -1,0 +1,116 @@
+import React, { useState } from "react";
+
+export default function JevTest() {
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [sample, setSample] = useState("A");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    if (pending) return;
+    setResult(null);
+    setError("");
+    let url;
+    try {
+      url = new URL(address.trim());
+      if (
+        url.protocol !== "https:" ||
+        !/^rubric-code-grader\.[a-z0-9-]+\.workers\.dev$/.test(url.hostname) ||
+        url.username ||
+        url.password ||
+        url.port
+      )
+        throw new Error();
+    } catch {
+      setError(
+        "배포한 rubric-code-grader.<계정>.workers.dev의 HTTPS 주소를 입력하세요.",
+      );
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch(new URL("/api/judge", url.origin), {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(22000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${password}`,
+        },
+        body: JSON.stringify({ sample }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error || "Worker 요청이 실패했습니다.");
+      if (!Number.isFinite(data.pYes) || !Number.isFinite(data.elapsedMs))
+        throw new Error("Worker 응답 형식을 확인하세요.");
+      setResult(data);
+    } catch (err) {
+      setError(
+        err instanceof TypeError ||
+          err instanceof SyntaxError ||
+          err.name === "TimeoutError"
+          ? "Worker 주소, 배포 상태와 연결을 확인하세요."
+          : err.message,
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <details className="card jev-test">
+      <summary>교사용 Jev API 테스트</summary>
+      <p>편집기와 별도로 Colab의 고정 가상 답안을 전송합니다.</p>
+      <form onSubmit={submit}>
+        <fieldset disabled={pending}>
+          <label>
+            Worker 주소
+            <input
+              type="url"
+              required
+              value={address}
+              placeholder="https://rubric-code-grader.계정.workers.dev"
+              onChange={(e) => setAddress(e.target.value)}
+            />
+          </label>
+          <label>
+            교사용 테스트 암호
+            <input
+              type="password"
+              required
+              autoComplete="off"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <label>
+            가상 답안
+            <select
+              value={sample}
+              onChange={(e) => {
+                setSample(e.target.value);
+                setResult(null);
+                setError("");
+              }}
+            >
+              <option value="A">A · 짝수만 합산</option>
+              <option value="B">B · 홀수만 합산</option>
+            </select>
+          </label>
+          <button className="primary">
+            {pending ? "판정 중…" : "Jev로 판정"}
+          </button>
+        </fieldset>
+      </form>
+      <div role="status">
+        {error ||
+          (result &&
+            `답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`)}
+      </div>
+    </details>
+  );
+}

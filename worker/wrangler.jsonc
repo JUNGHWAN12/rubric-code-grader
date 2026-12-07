@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "rubric-code-grader",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "PAGES_ORIGIN": "https://junghwan12.github.io",
+    "JEV_MODEL": "jev-latest"
+  },
+  "ratelimits": [
+    { "name": "DEMO_LIMIT", "namespace_id": "1001", "simple": { "limit": 12, "period": 60 } }
+  ]
+}

@@ -1,3 +1,4 @@
+import JevTest from "./JevTest";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView, basicSetup } from "codemirror";
@@ -279,6 +280,7 @@ function App() {
                   </p>
                 </section>
               )}
+              {task.id === "T1" && <JevTest />}
               <div className="note">
                 <FlaskConical size={17} />
                 가상 자료를 사용하는 테스트 화면입니다. 입력과 제출 기록은
