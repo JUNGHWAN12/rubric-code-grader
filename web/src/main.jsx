@@ -2,6 +2,9 @@ import JevTest from "./JevTest";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { EditorView, basicSetup } from "codemirror";
+import { keymap } from "@codemirror/view";
+import { indentWithTab } from "@codemirror/commands";
+import { indentUnit } from "@codemirror/language";
 import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
 import {
@@ -33,10 +36,16 @@ function Editor({ value, onChange }) {
       doc: value,
       extensions: [
         basicSetup,
+        // 파이썬은 4칸 들여쓰기를 쓰고, Tab 키로 들여쓴다. Esc를 누른 뒤 Tab을 누르면 편집기 밖으로 나간다.
+        keymap.of([indentWithTab]),
+        indentUnit.of("    "),
         python(),
         oneDark,
         EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ "aria-label": "파이썬 코드" }),
+        EditorView.contentAttributes.of({
+          "aria-label": "파이썬 코드",
+          "aria-describedby": "editor-help",
+        }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) notify.current(u.state.doc.toString());
         }),
@@ -44,7 +53,14 @@ function Editor({ value, onChange }) {
     });
     return () => view.destroy();
   }, []);
-  return <div className="editor" ref={host} />;
+  return (
+    <>
+      <div className="editor" ref={host} />
+      <p id="editor-help" className="editorHelp">
+        Tab: 4칸 들여쓰기 · Shift+Tab: 내어쓰기 · Esc 다음 Tab: 편집기 밖으로 이동
+      </p>
+    </>
+  );
 }
 
 function App() {
