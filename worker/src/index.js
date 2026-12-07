@@ -2,6 +2,43 @@ const instruction =
   "제시된 코드가 음수와 0을 포함한 임의의 정수 입력에서 짝수만 합산해 출력하는가?";
 const task = "공백으로 구분된 정수 중 짝수만 골라 그 합을 출력하세요.";
 
+// 질문 명세 v0.1의 Q2(변수 이름의 적절성). 단계별 확률 반환과 한국어 질문 처리를 함께 확인한다.
+export const q2 = {
+  type: "score",
+  instructions:
+    "반복 변수(반복문이 도는 데 쓰는 i, x 등)를 뺀 변수 이름이 합계, 개수, 최댓값, 위치 같은 역할을 드러내는가? 한글 이름과 sum, max 같은 내장 함수 이름도 역할이 드러나면 인정한다.",
+  criteria: [
+    "모든 이름의 역할을 알 수 없다.",
+    "역할을 알 수 없는 이름이 일부 있다.",
+    "모든 이름이 역할을 드러낸다.",
+  ],
+};
+
+// System One의 단계별 확률(단계 이름 키, 숫자 키, 목록)을 단계 순서의 배열로 바꾼다. 형식이 맞지 않으면 null.
+export function levelProbabilities(answer, labels) {
+  const raw = answer?.probabilities;
+  const out = labels.map(() => NaN);
+  if (Array.isArray(raw)) {
+    raw.forEach((v, i) => {
+      if (i < labels.length) out[i] = typeof v === "object" && v ? v.probability : v;
+    });
+  } else if (raw && typeof raw === "object") {
+    const legend = answer?.legend && typeof answer.legend === "object" ? answer.legend : {};
+    for (const [key, value] of Object.entries(raw)) {
+      let i = labels.indexOf(key);
+      if (i < 0) {
+        const hit = Object.entries(legend).find(([, label]) => label === key);
+        if (hit) i = Number(hit[0]);
+      }
+      if (i < 0 && /^\d+$/.test(key)) i = Number(key);
+      if (Number.isInteger(i) && i >= 0 && i < labels.length) out[i] = value;
+    }
+  } else return null;
+  if (out.some((p) => !Number.isFinite(p) || p < 0 || p > 1)) return null;
+  const total = out.reduce((a, b) => a + b, 0);
+  return Math.abs(total - 1) <= 0.02 ? out : null;
+}
+
 export async function judge(request, env, send = fetch) {
   const origin = request.headers.get("Origin");
   const headers = { "Cache-Control": "no-store", Vary: "Origin" };
@@ -23,10 +60,21 @@ export async function judge(request, env, send = fetch) {
   }
   if (request.method !== "POST")
     return reply(405, { error: "POST 요청이 필요합니다." });
-  if (!env.JEV_API_KEY || !env.TEST_PASSWORD || !env.DEMO_LIMIT) {
+  if (
+    !env.JEV_API_KEY ||
+    !env.JEV_MODEL ||
+    !env.TEST_PASSWORD ||
+    !env.DEMO_LIMIT ||
+    !env.AUTH_LIMIT
+  ) {
     return reply(503, {
       error: "Worker의 Secret과 호출 제한 설정을 확인하세요.",
     });
+  }
+  // 암호를 맞혀 보는 시도도 IP마다 세어 막는다(암호 확인보다 먼저).
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!(await env.AUTH_LIMIT.limit({ key: `auth:${ip}` })).success) {
+    return reply(429, { error: "시도가 많습니다. 1분 뒤 다시 시도하세요." });
   }
   if (request.headers.get("Authorization") !== `Bearer ${env.TEST_PASSWORD}`) {
     return reply(401, { error: "교사용 테스트 암호를 확인하세요." });
@@ -39,9 +87,10 @@ export async function judge(request, env, send = fetch) {
     return reply(429, { error: "호출이 많습니다. 1분 뒤 다시 시도하세요." });
   }
   const code = `numbers = list(map(int, input().split()))\nprint(sum(n for n in numbers if n % 2 == ${sample === "A" ? 0 : 1}))`;
-  const start = Date.now();
-  try {
-    const res = await send("https://api.typesafe.ai/v1/systemone", {
+  const state = `과제\n${task}\n\n제출 코드\n${code}`;
+  // 항목마다 따로 호출한다(개발 계획서의 원칙).
+  const ask = (questions) =>
+    send("https://api.typesafe.ai/v1/systemone", {
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(15000),
@@ -49,34 +98,49 @@ export async function judge(request, env, send = fetch) {
         Authorization: `Bearer ${env.JEV_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model: env.JEV_MODEL,
-        state: `과제\n${task}\n\n제출 코드\n${code}`,
-        questions: { sums_even: { type: "noul", instructions: instruction } },
-      }),
+      body: JSON.stringify({ model: env.JEV_MODEL, state, questions }),
     });
-    if (!res.ok)
-      return reply(502, {
-        error: `Jev 요청이 실패했습니다 (HTTP ${res.status}).`,
-      });
-    const data = await res.json();
-    const pYes = data.answers?.sums_even?.noul;
+  const start = Date.now();
+  try {
+    const [resNoul, resScore] = await Promise.all([
+      ask({ sums_even: { type: "noul", instructions: instruction } }),
+      ask({ variable_names: q2 }),
+    ]);
+    for (const res of [resNoul, resScore]) {
+      if (!res.ok)
+        return reply(502, {
+          error: `Jev 요청이 실패했습니다 (HTTP ${res.status}).`,
+        });
+    }
+    const [noulData, scoreData] = await Promise.all([resNoul.json(), resScore.json()]);
+    const pYes = noulData.answers?.sums_even?.noul;
+    const probs = levelProbabilities(scoreData.answers?.variable_names, q2.criteria);
     if (
       !Number.isFinite(pYes) ||
       pYes < 0 ||
       pYes > 1 ||
-      !data.model ||
-      typeof data.model !== "string"
+      !probs ||
+      typeof noulData.model !== "string" ||
+      !noulData.model ||
+      typeof scoreData.model !== "string" ||
+      !scoreData.model
     ) {
       return reply(502, {
         error: "Jev 응답의 확률 또는 모델 정보를 확인할 수 없습니다.",
       });
     }
+    const level = probs.indexOf(Math.max(...probs));
     return reply(200, {
       sample,
-      model: data.model,
+      model: noulData.model,
       pYes,
       verdict: pYes === 0.5 ? "보류" : pYes > 0.5 ? "예" : "아니오",
+      q2: {
+        model: scoreData.model,
+        level,
+        probabilities: probs,
+        confidence: probs[level],
+      },
       elapsedMs: Date.now() - start,
     });
   } catch {

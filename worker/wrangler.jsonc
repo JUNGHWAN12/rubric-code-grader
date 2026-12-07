@@ -6,9 +6,13 @@
   "workers_dev": true,
   "vars": {
     "PAGES_ORIGIN": "https://junghwan12.github.io",
-    "JEV_MODEL": "jev-latest"
+    // 별칭(jev-latest) 대신 버전 ID로 고정한다. 별칭은 새 출시 때 다른 버전으로 옮겨진다.
+    "JEV_MODEL": "jev-1.13.0"
   },
   "ratelimits": [
-    { "name": "DEMO_LIMIT", "namespace_id": "1001", "simple": { "limit": 12, "period": 60 } }
+    // 암호가 맞은 요청만: Jev 호출량 제한(Cloudflare 위치별 분당 12회)
+    { "name": "DEMO_LIMIT", "namespace_id": "1001", "simple": { "limit": 12, "period": 60 } },
+    // 모든 요청을 IP별로: 암호 추측 제한(IP당 분당 10회)
+    { "name": "AUTH_LIMIT", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
   ]
 }
