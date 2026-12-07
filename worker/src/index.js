@@ -43,7 +43,7 @@ export async function judge(request, env, send = fetch) {
   try {
     const res = await send("https://api.typesafe.ai/v1/systemone", {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${env.JEV_API_KEY}`,

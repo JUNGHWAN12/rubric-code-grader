@@ -26,6 +26,7 @@ for (const [sample, probability, expected] of [
   test(sample + " returns " + expected, async () => {
     const res = await judge(request(sample), env, async (url, init) => {
       assert.equal(url, "https://api.typesafe.ai/v1/systemone");
+      assert.equal(init.redirect, "manual");
       assert.equal(init.headers.Authorization, "Bearer mock-key");
       const body = JSON.parse(init.body);
       assert.ok(body.state.endsWith(sample === "A" ? "== 0))" : "== 1))"));
