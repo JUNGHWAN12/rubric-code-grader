@@ -1,3 +1,5 @@
+import { providerConfig, decisionRequest, decisionScores } from "./providers.js";
+
 const instruction =
   "제시된 코드가 음수와 0을 포함한 임의의 정수 입력에서 짝수만 합산해 출력하는가?";
 const task = "공백으로 구분된 정수 중 짝수만 골라 그 합을 출력하세요.";
@@ -18,6 +20,7 @@ export const q2 = {
 export function levelProbabilities(answer, labels) {
   const raw = answer?.probabilities;
   const out = labels.map(() => NaN);
+  if (!raw || typeof raw !== "object" || Object.keys(raw).length !== labels.length) return null;
   if (Array.isArray(raw)) {
     raw.forEach((v, i) => {
       if (i < labels.length) out[i] = typeof v === "object" && v ? v.probability : v;
@@ -61,8 +64,6 @@ export async function judge(request, env, send = fetch) {
   if (request.method !== "POST")
     return reply(405, { error: "POST 요청이 필요합니다." });
   if (
-    !env.JEV_API_KEY ||
-    !env.JEV_MODEL ||
     !env.TEST_PASSWORD ||
     !env.DEMO_LIMIT ||
     !env.AUTH_LIMIT
@@ -83,6 +84,15 @@ export async function judge(request, env, send = fetch) {
   const sample = body?.sample;
   if (sample !== "A" && sample !== "B")
     return reply(400, { error: "가상 답안 A 또는 B를 선택하세요." });
+  const provider = body.provider === undefined ? "jev" : body.provider;
+  if (!["jev", "microsoft", "openai"].includes(provider))
+    return reply(400, { error: "지원하지 않는 모델 선택입니다." });
+  const config = providerConfig(provider, env);
+  if (!config) return reply(503, { error: {
+    jev: "Worker의 JEV_API_KEY와 JEV_MODEL을 확인하세요.",
+    microsoft: "Worker의 MS_API_KEY, MS_SYSTEMONE_URL, MS_DEPLOYMENT를 확인하세요.",
+    openai: "Worker의 OPENAI_API_KEY를 확인하세요.",
+  }[provider] });
   if (!(await env.DEMO_LIMIT.limit({ key: "jev-demo" })).success) {
     return reply(429, { error: "호출이 많습니다. 1분 뒤 다시 시도하세요." });
   }
@@ -90,15 +100,15 @@ export async function judge(request, env, send = fetch) {
   const state = `과제\n${task}\n\n제출 코드\n${code}`;
   // 항목마다 따로 호출한다(개발 계획서의 원칙).
   const ask = (questions) =>
-    send("https://api.typesafe.ai/v1/systemone", {
+    send(config.url, {
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(15000),
       headers: {
-        Authorization: `Bearer ${env.JEV_API_KEY}`,
+        ...config.headers,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ model: env.JEV_MODEL, state, questions }),
+      body: JSON.stringify(provider === "openai" ? decisionRequest(state, questions, config.model) : { model: config.model, state, questions }),
     });
   const start = Date.now();
   try {
@@ -109,12 +119,17 @@ export async function judge(request, env, send = fetch) {
     for (const res of [resNoul, resScore]) {
       if (!res.ok)
         return reply(502, {
-          error: `Jev 요청이 실패했습니다 (HTTP ${res.status}).`,
+          error: `${config.name} 요청이 실패했습니다 (HTTP ${res.status}).`,
         });
     }
     const [noulData, scoreData] = await Promise.all([resNoul.json(), resScore.json()]);
-    const pYes = noulData.answers?.sums_even?.noul;
-    const probs = levelProbabilities(scoreData.answers?.variable_names, q2.criteria);
+    const isOpenAI = provider === "openai";
+    const predicate = isOpenAI && noulData.answers?.find(a => a.name === "sums_even");
+    const score = isOpenAI && scoreData.answers?.find(a => a.name === "variable_names");
+    if (predicate?.type === "refusal" || score?.type === "refusal")
+      return reply(422, { error: "OpenAI가 이 질문의 판정을 거절했습니다." });
+    const pYes = isOpenAI ? (predicate?.type === "predicate" ? predicate.probability : null) : noulData.answers?.sums_even?.noul;
+    const probs = levelProbabilities(isOpenAI ? decisionScores(score, q2.criteria.length) : scoreData.answers?.variable_names, q2.criteria);
     if (
       !Number.isFinite(pYes) ||
       pYes < 0 ||
@@ -126,12 +141,12 @@ export async function judge(request, env, send = fetch) {
       !scoreData.model
     ) {
       return reply(502, {
-        error: "Jev 응답의 확률 또는 모델 정보를 확인할 수 없습니다.",
+        error: `${config.name} 응답의 확률 또는 모델 정보를 확인할 수 없습니다.`,
       });
     }
     const level = probs.indexOf(Math.max(...probs));
     return reply(200, {
-      sample,
+      sample, provider,
       model: noulData.model,
       pYes,
       verdict: pYes === 0.5 ? "보류" : pYes > 0.5 ? "예" : "아니오",
@@ -145,7 +160,7 @@ export async function judge(request, env, send = fetch) {
     });
   } catch {
     return reply(502, {
-      error: "Jev 응답을 받지 못했습니다. 잠시 후 다시 시도하세요.",
+      error: `${config.name} 응답을 받지 못했습니다. 연결 상태를 확인하세요.`,
     });
   }
 }

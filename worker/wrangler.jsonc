@@ -4,6 +4,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  "keep_vars": true,
   "vars": {
     "PAGES_ORIGIN": "https://junghwan12.github.io",
     // 별칭(jev-latest) 대신 버전 ID로 고정한다. 별칭은 새 출시 때 다른 버전으로 옮겨진다.

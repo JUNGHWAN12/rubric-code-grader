@@ -3,15 +3,20 @@ import React, { useState } from "react";
 export default function JevTest() {
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
+  const [provider, setProvider] = useState("jev");
   const [sample, setSample] = useState("A");
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState(null);
+  const [results, setResults] = useState({});
   const [error, setError] = useState("");
 
   async function submit(event) {
     event.preventDefault();
     if (pending) return;
-    setResult(null);
+    setResults((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).filter(([id]) => id !== provider),
+      ),
+    );
     setError("");
     let url;
     try {
@@ -40,12 +45,14 @@ export default function JevTest() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${password}`,
         },
-        body: JSON.stringify({ sample }),
+        body: JSON.stringify({ sample, provider }),
       });
       const data = await response.json();
       if (!response.ok)
         throw new Error(data.error || "Worker 요청이 실패했습니다.");
       if (
+        (data.provider ?? "jev") !== provider ||
+        data.sample !== sample ||
         !Number.isFinite(data.pYes) ||
         !Number.isFinite(data.elapsedMs) ||
         !Array.isArray(data.q2?.probabilities) ||
@@ -53,7 +60,7 @@ export default function JevTest() {
         !Number.isInteger(data.q2.level)
       )
         throw new Error("Worker 응답 형식을 확인하세요.");
-      setResult(data);
+      setResults((prev) => ({ ...prev, [provider]: data }));
     } catch (err) {
       setError(
         err instanceof TypeError ||
@@ -69,10 +76,10 @@ export default function JevTest() {
 
   return (
     <details className="card jev-test">
-      <summary>교사용 Jev API 테스트</summary>
+      <summary>교사용 모델 API 테스트</summary>
       <p>
-        편집기와 별도로 Colab의 고정 가상 답안을 전송합니다. 예/아니오 질문과
-        Q2 점수형 질문을 따로 보내 단계별 확률을 함께 확인합니다.
+        편집기와 별도로 Colab의 고정 가상 답안을 전송합니다. 예/아니오 질문과 Q2
+        점수형 질문을 따로 보내 단계별 확률을 함께 확인합니다.
       </p>
       <form onSubmit={submit}>
         <fieldset disabled={pending}>
@@ -97,12 +104,26 @@ export default function JevTest() {
             />
           </label>
           <label>
+            판단 모델
+            <select
+              value={provider}
+              onChange={(e) => {
+                setProvider(e.target.value);
+                setError("");
+              }}
+            >
+              <option value="jev">Jev</option>
+              <option value="microsoft">Microsoft-Decision-1 (Foundry)</option>
+              <option value="openai">GPT-6-luna (OpenAI Decisions)</option>
+            </select>
+          </label>
+          <label>
             가상 답안
             <select
               value={sample}
               onChange={(e) => {
                 setSample(e.target.value);
-                setResult(null);
+                setResults({});
                 setError("");
               }}
             >
@@ -111,19 +132,19 @@ export default function JevTest() {
             </select>
           </label>
           <button className="primary">
-            {pending ? "판정 중…" : "Jev로 판정"}
+            {pending ? "판정 중…" : "선택한 모델로 판정"}
           </button>
         </fieldset>
       </form>
       <div role="status">
-        {error ||
-          (result && (
-            <>
-              {`답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`}
-              <br />
-              {`Q2 변수 이름 · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")} · ${result.q2.model}`}
-            </>
-          ))}
+        {error}
+        {Object.entries(results).map(([id, result]) => (
+          <p key={id}>
+            {`${{ jev: "Jev", microsoft: "Microsoft", openai: "GPT" }[id]} · 답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`}
+            <br />
+            {`Q2 변수 이름 · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")} · ${result.q2.model}`}
+          </p>
+        ))}
       </div>
     </details>
   );

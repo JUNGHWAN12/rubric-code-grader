@@ -134,3 +134,72 @@ test("levelProbabilities reads label keys, legend labels, index keys and lists",
   assert.equal(levelProbabilities({ probabilities: { a: 0.5, b: 0.5 } }, labels), null); // 단계 하나가 빠짐
   assert.equal(levelProbabilities({}, labels), null);
 });
+
+function providerRequest(provider) {
+  return new Request("https://example.test/api/judge", {
+    method: "POST", headers: request("A").headers, body: JSON.stringify({provider, sample:"B"})
+  });
+}
+
+test("Microsoft sends deployment and api-key to Foundry, using separate System One items", async () => {
+  const url = "https://fixture.services.ai.azure.com/providers/microsoft/v1/systemone";
+  const config = {...env, JEV_API_KEY:undefined, MS_API_KEY:"azure-test",MS_DEPLOYMENT:"deployment-id",MS_SYSTEMONE_URL:url};
+  const calls=[];
+  const res=await judge(providerRequest("microsoft"),config,async(target, init)=>{
+    assert.equal(target,url);
+    assert.equal(init.headers.Authorization,undefined);
+    assert.equal(init.headers["api-key"],"azure-test");
+    const body=JSON.parse(init.body);
+    assert.equal(body.model,"deployment-id");
+    calls.push(Object.keys(body.questions));
+    assert.ok(body.state.endsWith("== 1))"));
+    const answers=body.questions.sums_even? {sums_even:{type:"noul",noul:0.03}} :
+      {variable_names:{type:"score",probabilities:{"2":0.8,"0":0.15,"1":0.05}}};
+    return Response.json({model:"ms-response",answers});
+  });
+  assert.equal(res.status,200);
+  assert.deepEqual(calls,[["sums_even"],["variable_names"]]);
+  const result=await res.json();
+  assert.equal(result.model,"ms-response");
+  assert.equal(result.verdict,"아니오");
+  assert.deepEqual(result.q2.probabilities,[0.15,0.05,0.8]);
+});
+
+test("OpenAI decision questions and shuffled score labels match rubric order", async () => {
+  const config={...env,JEV_API_KEY:undefined,OPENAI_API_KEY:"gpt-test"};
+  const calls=[];
+  const res=await judge(providerRequest("openai"),config,async(url, init)=>{
+    const {input,model,questions}=JSON.parse(init.body);
+    assert.equal(model,"gpt-6-luna");
+    assert.ok(input.endsWith("== 1))"));
+    assert.equal(questions.length,1);
+    const [q]=questions;
+    calls.push(q.type);
+    assert.equal(url,"https://api.openai.com/v1/decisions");
+    assert.equal(init.headers.Authorization,"Bearer gpt-test");
+    if(q.type==="score") assert.deepEqual(q.levels.map(x=>x.description),q2.criteria);
+    const answer=q.type==="predicate"?{probability:0.03}:
+      {probabilities:[{label:"2",value:2,probability:0.8},{label:"0",value:0,probability:0.1},{label:"1",value:1,probability:0.1}]};
+    return Response.json({model:"gpt-response",answers:[{name:q.name,type:q.type,...answer}]});
+  });
+  assert.equal(res.status,200);
+  assert.deepEqual(calls,["predicate","score"]);
+  const result=await res.json();
+  assert.equal(result.q2.model,"gpt-response");
+  assert.equal(result.provider,"openai");
+  assert.deepEqual(result.q2.probabilities,[0.1,0.1,0.8]);
+});
+
+test("refusal, provider errors and missing settings are explicit",async()=>{
+  const config={...env,OPENAI_API_KEY:"test"};
+  const refused=await judge(providerRequest("openai"),config,async(_,init)=>{
+    const [q]=JSON.parse(init.body).questions;
+    return Response.json({answers:[{name:q.name,type:"refusal"}],model:"gpt"});
+  });
+  assert.equal(refused.status,422);
+  assert.equal((await judge(providerRequest("openai"),config,async()=>new Response("",{status:401}))).status,502);
+  for(const [id,status] of [["openai",503],["microsoft",503],["fake",400]]){
+    assert.equal((await judge(providerRequest(id),env,()=>assert.fail())).status,status);
+  }
+  assert.equal(levelProbabilities({probabilities:[0.1,0.2,0.7,0.2]},q2.criteria),null);
+});
