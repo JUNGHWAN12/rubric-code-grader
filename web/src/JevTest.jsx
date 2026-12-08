@@ -45,7 +45,13 @@ export default function JevTest() {
       const data = await response.json();
       if (!response.ok)
         throw new Error(data.error || "Worker 요청이 실패했습니다.");
-      if (!Number.isFinite(data.pYes) || !Number.isFinite(data.elapsedMs))
+      if (
+        !Number.isFinite(data.pYes) ||
+        !Number.isFinite(data.elapsedMs) ||
+        !Array.isArray(data.q2?.probabilities) ||
+        !data.q2.probabilities.every(Number.isFinite) ||
+        !Number.isInteger(data.q2.level)
+      )
         throw new Error("Worker 응답 형식을 확인하세요.");
       setResult(data);
     } catch (err) {
@@ -64,7 +70,10 @@ export default function JevTest() {
   return (
     <details className="card jev-test">
       <summary>교사용 Jev API 테스트</summary>
-      <p>편집기와 별도로 Colab의 고정 가상 답안을 전송합니다.</p>
+      <p>
+        편집기와 별도로 Colab의 고정 가상 답안을 전송합니다. 예/아니오 질문과
+        Q2 점수형 질문을 따로 보내 단계별 확률을 함께 확인합니다.
+      </p>
       <form onSubmit={submit}>
         <fieldset disabled={pending}>
           <label>
@@ -108,8 +117,13 @@ export default function JevTest() {
       </form>
       <div role="status">
         {error ||
-          (result &&
-            `답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`)}
+          (result && (
+            <>
+              {`답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`}
+              <br />
+              {`Q2 변수 이름 · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")} · ${result.q2.model}`}
+            </>
+          ))}
       </div>
     </details>
   );
