@@ -1,5 +1,13 @@
 // Endpoints and credentials are selected only from Worker bindings.
 export function providerConfig(id, env) {
+  if ((id === "ms-openrouter" || id === "gemini") && env.OPENROUTER_API_KEY) {
+    return {
+      name: "OpenRouter",
+      url: "https://openrouter.ai/api/alpha/decisions",
+      model: id === "gemini" ? "google/gemini-decision-1" : "microsoft/microsoft-decision-1.1",
+      headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
+    };
+  }
   if (id === "jev" && env.JEV_API_KEY && env.JEV_MODEL) {
     return {
       name: "Jev",

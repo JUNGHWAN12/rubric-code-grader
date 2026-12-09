@@ -1,5 +1,13 @@
 import React, { useState } from "react";
 
+const modelLabels = {
+  jev: "Jev",
+  "ms-openrouter": "Microsoft Decision 1.1 (OpenRouter)",
+  gemini: "Gemini Decision 1 (OpenRouter)",
+  openai: "GPT-6-luna (OpenAI Decisions)",
+  microsoft: "Microsoft-Decision-1 (Foundry)",
+};
+
 export default function JevTest() {
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
@@ -112,9 +120,9 @@ export default function JevTest() {
                 setError("");
               }}
             >
-              <option value="jev">Jev</option>
-              <option value="microsoft">Microsoft-Decision-1 (Foundry)</option>
-              <option value="openai">GPT-6-luna (OpenAI Decisions)</option>
+              {Object.entries(modelLabels).map(([id, label]) => (
+                <option key={id} value={id}>{label}</option>
+              ))}
             </select>
           </label>
           <label>
@@ -140,7 +148,7 @@ export default function JevTest() {
         {error}
         {Object.entries(results).map(([id, result]) => (
           <p key={id}>
-            {`${{ jev: "Jev", microsoft: "Microsoft", openai: "GPT" }[id]} · 답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`}
+            {`${modelLabels[id]} · 답안 ${result.sample} · 판정 ${result.verdict} · P(예) ${result.pYes.toFixed(3)} · ${result.model} · ${(result.elapsedMs / 1000).toFixed(2)}초`}
             <br />
             {`Q2 변수 이름 · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")} · ${result.q2.model}`}
           </p>

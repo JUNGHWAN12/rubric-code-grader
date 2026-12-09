@@ -58,7 +58,7 @@ gantt
 | Jev 점검: 버전 고정, 단계별 확률, 한국어 | 연구자 | 완료 |
 | 전처리 모듈과 단위 시험 | 구현 | 완료 |
 | OpenAI Decisions(gpt-6-luna) 점검: 버전 고정 방법이 없으니 응답의 모델 값을 기록 | 연구자 | 할 일 |
-| Microsoft-Decision-1 점검: Foundry 배포 이름, api-key 헤더 | 연구자 | 할 일 |
+| Microsoft Decision 1.1과 Gemini Decision 1의 OpenRouter 점검: 가상 답안 A·B로 응답 모델과 확률 기록 | 연구자 | 실제 호출 대기 |
 | Liquid AI d1-3B 점검: 연구자 PC의 vLLM 0.32 이상, `/v1/systemone` | 연구자 | 할 일 |
 | 가상 답안 설계표 확정: 과제 × 의도 수준 × 오류 유형, 범위 밖 10~15% | 연구자 | 할 일 |
 | 협력 교사 두 분 섭외 시작(답안 작성 교사와 채점 교사는 다른 사람) | 연구자 | 할 일 |

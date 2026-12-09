@@ -5,16 +5,19 @@ Cloudflare Workers Builds에서 저장소의 루트 경로를 `/worker`로 설�
 - `JEV_API_KEY` — 이 Worker 전용으로 새로 만든 TypeSafe API 키. Colab에서 쓰는 키와 나누어 두면 문제가 생겼을 때 이 키만 폐기할 수 있습니다.
 - `TEST_PASSWORD` — 교사용으로 새로 정한 별도 암호. 20자 이상 무작위 문자열을 권장합니다. 웹 화면에서는 이 암호만 입력합니다.
 
-### Microsoft와 OpenAI 연결
+### OpenRouter, Microsoft Foundry와 OpenAI 연결
 
 기존 Worker의 Production 설정에 사용할 공급사의 값만 추가한 뒤 배포합니다. 입력한 주소와 모델 이름은 Worker 설정에서만 읽습니다.
 
 | 공급사 | Secret | 텍스트 변수 |
 | --- | --- | --- |
+| OpenRouter | `OPENROUTER_API_KEY` | Worker에서 Microsoft는 `microsoft/microsoft-decision-1.1`, Gemini는 `google/gemini-decision-1`을 사용합니다. |
 | Microsoft Foundry | `MS_API_KEY` (Foundry 리소스 키) | `MS_DEPLOYMENT` (Microsoft-Decision-1의 실제 배포 이름), `MS_SYSTEMONE_URL` (예: `https://<리소스>.services.ai.azure.com/providers/microsoft/v1/systemone`) |
 | OpenAI Decisions | `OPENAI_API_KEY` (Decisions 사용 권한이 있는 프로젝트 키) | 모델은 `gpt-6-luna`를 사용합니다. |
 
 같은 가상 답안을 고른 상태에서 모델을 바꿔 각각 판정하면 세션 화면에 모델별 최근 결과가 함께 남습니다. 답안을 바꾸면 비교 결과를 지웁니다. 응답 모델명은 서비스에서 반환한 값입니다. 공통 교사 암호와 요청 한도를 모든 모델에 적용합니다.
+
+OpenRouter를 쓰려면 [키 관리](https://openrouter.ai/settings/keys)에서 키를 발급하고, Cloudflare Workers & Pages → rubric-code-grader → Settings → Variables and Secrets에서 **Secret** 유형으로 `OPENROUTER_API_KEY`를 추가한 뒤 배포합니다. 웹페이지에서 기존 교사용 암호를 입력하고 이름에 **(OpenRouter)**가 붙은 모델을 선택하세요. 두 모델은 같은 키로 OpenRouter의 `POST /api/alpha/decisions`를 호출합니다. [OpenRouter Decisions 규격](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/docs/sdks/decisions/README.mdx)
 
 공급사 형식 참고: [Microsoft Decision 실행기](https://github.com/Azure/azure-sdk-for-python/blob/main/sdk/evaluation/azure-ai-evaluation/azure/ai/evaluation/_evaluators/_common/_model_runners.py), [OpenAI Decisions API](https://developers.openai.com/api/docs/guides/decisions).
 

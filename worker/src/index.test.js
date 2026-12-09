@@ -190,6 +190,57 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
   assert.deepEqual(result.q2.probabilities,[0.1,0.1,0.8]);
 });
 
+for (const [provider, model] of [
+  ["ms-openrouter", "microsoft/microsoft-decision-1.1"],
+  ["gemini", "google/gemini-decision-1"],
+]) {
+  test(`${model} uses OpenRouter Decisions for both rubric items`, async () => {
+    const config = { ...env, OPENROUTER_API_KEY: "router-fixture" };
+    const calls = [];
+    const send = async (url, init) => {
+      assert.equal(url, "https://openrouter.ai/api/alpha/decisions");
+      assert.equal(init.headers.Authorization, "Bearer router-fixture");
+      assert.equal(init.redirect, "manual");
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, model);
+      assert.ok(body.state.endsWith("== 1))"));
+      calls.push(Object.keys(body.questions));
+      if (body.questions.sums_even) {
+        assert.equal(body.questions.sums_even.type, "noul");
+        return Response.json({ model, answers: { sums_even: { type: "noul", noul: 0.04 } } });
+      }
+      assert.deepEqual(body.questions.variable_names, q2);
+      return Response.json({ model, answers: {
+        variable_names: { type: "score", score: 1.8, probabilities: { 0: 0.05, 1: 0.1, 2: 0.85 } },
+      } });
+    };
+    const result = await judge(providerRequest(provider), config, send);
+    assert.equal(result.status, 200);
+    assert.deepEqual(calls, [["sums_even"], ["variable_names"]]);
+    const data = await result.json();
+    assert.equal(data.provider, provider);
+    assert.equal(data.model, model);
+    assert.equal(data.pYes, 0.04);
+    assert.deepEqual(data.q2, { model, level: 2, probabilities: [0.05, 0.1, 0.85], confidence: 0.85 });
+
+    const missing = await judge(providerRequest(provider), env, () => assert.fail("unexpected fetch"));
+    assert.equal(missing.status, 503);
+    assert.match((await missing.json()).error, /OPENROUTER_API_KEY/);
+  });
+}
+
+test("OpenRouter refusals and unavailable probabilities yield no grade", async () => {
+  const config = { ...env, OPENROUTER_API_KEY: "router-fixture" };
+  for (const [score, status] of [[{ type: "refusal" }, 422], [{ type: "score", score: 2 }, 502]]) {
+    const result = await judge(providerRequest("gemini"), config, async (_, init) => {
+      const { model, questions } = JSON.parse(init.body);
+      const answers = questions.sums_even ? { sums_even: { type: "noul", noul: 1 } } : { variable_names: score };
+      return Response.json({ model, answers });
+    });
+    assert.equal(result.status, status);
+  }
+});
+
 test("refusal, provider errors and missing settings are explicit",async()=>{
   const config={...env,OPENAI_API_KEY:"test"};
   const refused=await judge(providerRequest("openai"),config,async(_,init)=>{
