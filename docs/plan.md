@@ -124,9 +124,21 @@ flowchart TD
 | 설정 이력 | 과제·테스트·루브릭·질문 문구·개선 힌트·임계값 파일의 판 |
 
 - **채점자 코드:** 협력 교사는 코드로만 저장하고, 코드와 이름의 대응표는 연구자가 채점 엔진 밖에 따로 보관합니다. 시트에도 채점자 코드와 무작위 답안 번호만 둡니다.
-- **외부 전송 범위:** 외부 AI에는 Worker와 OpenRouter를 거쳐 가상 답안만 보냅니다. 등록할 때 설명문에 실제 사람 이름 같은 개인정보가 없는지 확인합니다.
+- **외부 전송 범위:** Worker는 가상 답안만 전송합니다. Gemini와 Microsoft 호출은 OpenRouter를 거칩니다. 등록할 때 설명문에 실제 사람 이름 같은 개인정보가 없는지 확인합니다.
 - **내보내기:** 연구 문제 3용은 '답안 × 항목 × 모델 × 회차'가 한 줄인 CSV(관문 판정, 신뢰도, 비용, 응답 시간 포함)로, 사람 간 기준선용은 연구자와 협력 교사의 점수를 나란히 놓은 CSV로 내보냅니다.
 - **백업과 보관:** 작업을 마칠 때마다 SQLite 파일과 내보낸 파일을 암호화해 드라이브에 올리고, 보관 기간과 폐기 방법은 IRB에서 승인받은 계획을 따릅니다. IRB 서류에 보관 장소를 서버로 적었다면, 연구자 PC와 드라이브로 바뀐 것을 확인받습니다.
+
+### OpenRouter 자료 정책
+
+2026년 12월 10일에 OpenRouter 공식 문서를 확인했습니다. 이 절은 Gemini Decision 1과 Microsoft Decision 1.1의 OpenRouter 경로에 적용됩니다.
+
+| 구분 | 확인한 내용 |
+| --- | --- |
+| OpenRouter의 기본 처리 | 입출력 본문을 저장하는 비공개 로그와 제품 개선을 위한 입출력 제공은 별개의 선택 사항이며 둘 다 기본값이 꺼짐입니다. 요청별 토큰 수와 지연 시간 등 메타데이터는 저장합니다. 아동 성착취물 의심 콘텐츠의 검토·신고·법적 보존에는 예외가 있습니다. [자료 수집 정책](https://github.com/OpenRouterTeam/docs/blob/8a521b739d42942cca46844b0bc791718525fe9d/guides/privacy/data-collection.mdx) |
+| 비공개 로그를 켠 경우 | 이 기능으로 저장한 본문은 최소 3개월 보관되며 삭제를 요청할 때까지 더 오래 보관될 수 있습니다. 계정 소유자는 삭제를 요청할 수 있습니다. OpenRouter는 이 기능으로 저장한 자료를 모델 학습에 사용하지 않습니다. [입출력 로그 정책](https://github.com/OpenRouterTeam/docs/blob/8a521b739d42942cca46844b0bc791718525fe9d/guides/features/input-output-logging.mdx) |
+| 실제 모델 제공처 | 보관과 학습 여부는 엔드포인트마다 다릅니다. 학습에 사용하는 제공처로의 전송은 유료·무료 모델별 설정에서 제외할 수 있습니다. 안전 목적 보관(Safety Retention) 경로에서는 오남용 방지를 위해 입력과 응답을 보관할 수 있으며 학습에는 쓰지 않습니다. [제공처별 정책](https://openrouter.ai/docs/guides/privacy/provider-logging) · [보관 등급](https://openrouter.ai/docs/guides/features/zdr) |
+
+**연구 환경에서 확인할 값.** 기존 계획대로 무보관 전용(ZDR only) 경로를 강제하지 않습니다. 연구용 키에 적용되는 비공개 로그·제품 개선 동의·학습 제공처 허용 설정의 현재 값은 미확인입니다. 두 모델 각각의 판정 응답에서 `provider`를 확인하고, 해당 엔드포인트에 표시된 본문 보관 기간·학습 여부와 확인 날짜를 함께 기록합니다. 이번 검토에서는 두 모델의 실시간 엔드포인트 목록을 조회할 수 없어 보관 일수와 학습 여부를 확정하지 않았습니다. [비공개 로그 설정](https://openrouter.ai/workspaces/default/observability) · [개인정보 설정](https://openrouter.ai/settings/privacy) · [Microsoft 모델](https://openrouter.ai/microsoft/microsoft-decision-1.1-20261117) · [Gemini 모델](https://openrouter.ai/google/gemini-decision-1-20261111)
 
 ## 기술 스택과 운영 환경
 
@@ -214,9 +226,11 @@ IRB 심의를 통과해 1차 전문가 검토는 일정대로 2027년 3월에 �
 개발에 들어가기 전에 다음을 정해야 합니다. 운영 방식(상시 서버 없음)과 비교 모델 4개는 정했습니다.
 
 - [x] 서버 위치 정하기 → 상시 서버를 두지 않고 연구자 PC, Cloudflare Worker, 구글 시트로 나눔(12/10). 처음 정한 Oracle Cloud Always Free(도쿄 리전)는 쓰지 않음
-- [x] 비교 모델을 확정하고, 모델별 약관 원문에서 자료 보관 기간과 학습 활용 여부 확인하기
+- [x] 비교 모델 4개 확정 및 답안 A·B 판정 점검 완료(12/10). Jev 1.13.0, GPT-6-luna, Gemini Decision 1, Microsoft Decision 1.1
+- [x] OpenRouter의 공개 자료 수집·로그·제공처 정책 확인(12/10). [확인 내용](#openrouter-자료-정책)
+- [ ] 연구 계정의 설정과 Gemini·Microsoft 실제 제공처별 본문 보관 기간·학습 여부 기록
 - [ ] 항목과 수준마다 개선 힌트 쓰기: Q1·Q3은 네 단계, Q2는 세 단계, Q4는 두 가지
-- [ ] 비교 모델은 로컬 모델을 빼고 4개(Jev 1.13.0·GPT-6-luna·Gemini Decision 1·Microsoft-Decision-1.1)로 정함(12/9). 4개 모두 시험 페이지에서 답안 A·B 판정 확인(12/10). 남은 일: 날짜 붙은 ID로 요청하기, OpenRouter 자료 정책 확인하기
+- [ ] Gemini와 Microsoft를 날짜 붙은 모델 ID로 요청하고 요청 모델·응답 모델·실제 제공처를 함께 기록
 - [ ] 가상 답안 설계표 정하기: 과제 × 의도 수준 × 오류 유형, 범위 밖 풀이 10~15%, 검증용에서 점수 단계마다 15건 이상
 - [ ] 개발용에서 임계값을 고르는 규칙 정하기: 목표 정확도와 자동 처리 비율 가운데 무엇을 기준으로 할지
 - [ ] 협력 교사 두 분 섭외하기: 답안 작성 교사와 기준 점수 채점 교사는 다른 사람
