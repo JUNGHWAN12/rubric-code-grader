@@ -95,6 +95,8 @@ export async function judge(request, env, send = fetch) {
   if (typeof provider !== "string" || !Object.hasOwn(providerSettings, provider))
     return reply(400, { error: "지원하지 않는 모델 선택입니다." });
   const config = providerConfig(provider, env);
+  if (!config && provider === "microsoft")
+    return reply(503, { error: "이전 화면에서 Microsoft Foundry를 선택했습니다. 페이지를 새로고침한 뒤 Microsoft Decision 1.1 (OpenRouter)을 선택하세요." });
   if (!config) return reply(503, { error: `Worker 설정을 확인하세요 (${providerSettings[provider]}).` });
   if (!(await env.DEMO_LIMIT.limit({ key: "jev-demo" })).success) {
     return reply(429, { error: "호출이 많습니다. 1분 뒤 다시 시도하세요." });

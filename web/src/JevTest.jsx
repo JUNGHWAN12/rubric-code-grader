@@ -5,7 +5,6 @@ const modelLabels = {
   "ms-openrouter": "Microsoft Decision 1.1 (OpenRouter)",
   gemini: "Gemini Decision 1 (OpenRouter)",
   openai: "GPT-6-luna (OpenAI Decisions)",
-  microsoft: "Microsoft-Decision-1 (Foundry)",
 };
 
 export default function JevTest() {

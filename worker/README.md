@@ -12,7 +12,7 @@ Cloudflare Workers Builds에서 저장소의 루트 경로를 `/worker`로 설�
 | 공급사 | Secret | 텍스트 변수 |
 | --- | --- | --- |
 | OpenRouter | `OPENROUTER_API_KEY` | Worker에서 Microsoft는 `microsoft/microsoft-decision-1.1`, Gemini는 `google/gemini-decision-1`을 사용합니다. |
-| Microsoft Foundry | `MS_API_KEY` (Foundry 리소스 키) | `MS_DEPLOYMENT` (Microsoft-Decision-1의 실제 배포 이름), `MS_SYSTEMONE_URL` (예: `https://<리소스>.services.ai.azure.com/providers/microsoft/v1/systemone`) |
+| Microsoft Foundry (기존 API 클라이언트 전용) | `MS_API_KEY` (Foundry 리소스 키) | `MS_DEPLOYMENT` (Microsoft-Decision-1의 실제 배포 이름), `MS_SYSTEMONE_URL` (예: `https://<리소스>.services.ai.azure.com/providers/microsoft/v1/systemone`) |
 | OpenAI Decisions | `OPENAI_API_KEY` (Decisions 사용 권한이 있는 프로젝트 키) | 모델은 `gpt-6-luna`를 사용합니다. |
 
 같은 가상 답안을 고른 상태에서 모델을 바꿔 각각 판정하면 세션 화면에 모델별 최근 결과가 함께 남습니다. 답안을 바꾸면 비교 결과를 지웁니다. 응답 모델명은 서비스에서 반환한 값입니다. 공통 교사 암호와 요청 한도를 모든 모델에 적용합니다.
