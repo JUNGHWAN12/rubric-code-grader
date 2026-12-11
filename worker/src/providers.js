@@ -4,7 +4,7 @@ export function providerConfig(id, env) {
     return {
       name: "OpenRouter",
       url: "https://openrouter.ai/api/alpha/decisions",
-      model: id === "gemini" ? "google/gemini-decision-1" : "microsoft/microsoft-decision-1.1",
+      model: id === "gemini" ? "google/gemini-decision-1-20261111" : "microsoft/microsoft-decision-1.1-20261117",
       headers: { Authorization: `Bearer ${env.OPENROUTER_API_KEY}` },
     };
   }
@@ -24,53 +24,18 @@ export function providerConfig(id, env) {
       headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
     };
   }
-  if (
-    id === "microsoft" &&
-    env.MS_API_KEY &&
-    env.MS_DEPLOYMENT &&
-    env.MS_SYSTEMONE_URL
-  ) {
-    let url;
-    try {
-      url = new URL(env.MS_SYSTEMONE_URL);
-    } catch {
-      return null;
-    }
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.port ||
-      !url.hostname.endsWith(".services.ai.azure.com") ||
-      !url.pathname.endsWith("/v1/systemone")
-    )
-      return null;
-    return {
-      name: "Microsoft Foundry",
-      url: url.href,
-      model: env.MS_DEPLOYMENT,
-      headers: { "api-key": env.MS_API_KEY },
-    };
-  }
   return null;
 }
 
 // Use the level labels to restore rubric order even if OpenAI sorts by probability.
-export function decisionScores(answer, count) {
-  if (
-    answer?.type !== "score" ||
-    !Array.isArray(answer.probabilities) ||
-    answer.probabilities.length !== count
-  )
-    return null;
-  const scores = Array(count).fill(null);
+export function decisionScores(answer, labels) {
+  if (answer?.type !== "score" || !Array.isArray(answer.probabilities) ||
+      answer.probabilities.length !== labels.length) return null;
+  const scores = Array(labels.length).fill(null);
   for (const entry of answer.probabilities) {
-    const i = Number(entry?.label);
+    const i = labels.indexOf(entry?.label);
     if (
-      !Number.isInteger(i) ||
       i < 0 ||
-      i >= count ||
-      entry.label !== String(i) ||
       scores[i] !== null ||
       !Number.isFinite(entry.probability)
     )
@@ -80,7 +45,7 @@ export function decisionScores(answer, count) {
   return { probabilities: scores };
 }
 
-export function decisionRequest(state, questions, model) {
+export function decisionRequest(state, questions, model, scoreLabels) {
   const [[name, question]] = Object.entries(questions);
   const common = { name, instructions: question.instructions };
   const wireQuestion =
@@ -90,7 +55,7 @@ export function decisionRequest(state, questions, model) {
           ...common,
           type: "score",
           levels: question.criteria.map((description, i) => ({
-            label: String(i),
+            label: scoreLabels[i],
             description,
           })),
         };

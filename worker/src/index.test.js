@@ -63,7 +63,7 @@ for (const [sample, probability, expected] of [
     const score = calls.find((c) => c.body.questions.variable_names).body.questions.variable_names;
     assert.equal(score.type, "score");
     assert.deepEqual(score.criteria, q2.criteria);
-    assert.deepEqual(data.q2, { model: "jev-1.13.0", level: 2, probabilities: [0.02, 0.08, 0.9], confidence: 0.9 });
+    assert.deepEqual(data.q2, { model: "jev-1.13.0", modelRequested: env.JEV_MODEL, upstreamProvider: "Jev", level: 2, probabilities: [0.02, 0.08, 0.9], confidence: 0.9 });
   });
 }
 
@@ -135,35 +135,11 @@ test("levelProbabilities reads label keys, legend labels, index keys and lists",
   assert.equal(levelProbabilities({}, labels), null);
 });
 
-function providerRequest(provider) {
+function providerRequest(provider, options = {}) {
   return new Request("https://example.test/api/judge", {
-    method: "POST", headers: request("A").headers, body: JSON.stringify({provider, sample:"B"})
+    method: "POST", headers: request("A").headers, body: JSON.stringify({provider, sample:"B", ...options})
   });
 }
-
-test("Microsoft sends deployment and api-key to Foundry, using separate System One items", async () => {
-  const url = "https://fixture.services.ai.azure.com/providers/microsoft/v1/systemone";
-  const config = {...env, JEV_API_KEY:undefined, MS_API_KEY:"azure-test",MS_DEPLOYMENT:"deployment-id",MS_SYSTEMONE_URL:url};
-  const calls=[];
-  const res=await judge(providerRequest("microsoft"),config,async(target, init)=>{
-    assert.equal(target,url);
-    assert.equal(init.headers.Authorization,undefined);
-    assert.equal(init.headers["api-key"],"azure-test");
-    const body=JSON.parse(init.body);
-    assert.equal(body.model,"deployment-id");
-    calls.push(Object.keys(body.questions));
-    assert.ok(body.state.endsWith("== 1))"));
-    const answers=body.questions.sums_even? {sums_even:{type:"noul",noul:0.03}} :
-      {variable_names:{type:"score",probabilities:{"2":0.8,"0":0.15,"1":0.05}}};
-    return Response.json({model:"ms-response",answers});
-  });
-  assert.equal(res.status,200);
-  assert.deepEqual(calls,[["sums_even"],["variable_names"]]);
-  const result=await res.json();
-  assert.equal(result.model,"ms-response");
-  assert.equal(result.verdict,"아니오");
-  assert.deepEqual(result.q2.probabilities,[0.15,0.05,0.8]);
-});
 
 test("OpenAI decision questions and shuffled score labels match rubric order", async () => {
   const config={...env,JEV_API_KEY:undefined,OPENAI_API_KEY:"gpt-test"};
@@ -190,9 +166,32 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
   assert.deepEqual(result.q2.probabilities,[0.1,0.1,0.8]);
 });
 
+test("GPT rubric labels round-trip in rubric order", async () => {
+  const config = { ...env, OPENAI_API_KEY: "fixture" };
+  const res = await judge(providerRequest("openai", { labelMode: "description" }), config, async (_, init) => {
+    const { model, questions: [question] } = JSON.parse(init.body);
+    const answer = { name: question.name, type: question.type };
+    if (question.type === "score") {
+      assert.deepEqual(question.levels.map(level => level.label), q2.criteria);
+      answer.probabilities = question.levels.map(({ label }, i) => ({ label, probability: [0.02, 0.07, 0.91][i] })).reverse();
+    } else {
+      answer.probability = 0.1;
+    }
+    return Response.json({ model, answers: [answer] });
+  });
+  assert.equal(res.status, 200);
+  const { q2: score } = await res.json();
+  assert.equal(score.labelMode, "description");
+  assert.deepEqual(score.probabilities, [0.02, 0.07, 0.91]);
+  for (const [provider, labelMode] of [["openai", "custom"], ["gemini", "description"]]) {
+    const bad = await judge(providerRequest(provider, { labelMode }), config, () => assert.fail());
+    assert.equal(bad.status, 400);
+  }
+});
+
 for (const [provider, model] of [
-  ["ms-openrouter", "microsoft/microsoft-decision-1.1"],
-  ["gemini", "google/gemini-decision-1"],
+  ["ms-openrouter", "microsoft/microsoft-decision-1.1-20261117"],
+  ["gemini", "google/gemini-decision-1-20261111"],
 ]) {
   test(`${model} uses OpenRouter Decisions for both rubric items`, async () => {
     const config = { ...env, OPENROUTER_API_KEY: "router-fixture" };
@@ -207,10 +206,10 @@ for (const [provider, model] of [
       calls.push(Object.keys(body.questions));
       if (body.questions.sums_even) {
         assert.equal(body.questions.sums_even.type, "noul");
-        return Response.json({ model, answers: { sums_even: { type: "noul", noul: 0.04 } } });
+        return Response.json({ model, provider: "gate-host", answers: { sums_even: { type: "noul", noul: 0.04 } } });
       }
       assert.deepEqual(body.questions.variable_names, q2);
-      return Response.json({ model, answers: {
+      return Response.json({ model: "returned-score-version", answers: {
         variable_names: { type: "score", score: 1.8, probabilities: { 0: 0.05, 1: 0.1, 2: 0.85 } },
       } });
     };
@@ -220,8 +219,11 @@ for (const [provider, model] of [
     const data = await result.json();
     assert.equal(data.provider, provider);
     assert.equal(data.model, model);
+    assert.equal(data.modelRequested, model);
+    assert.equal(data.upstreamProvider, "gate-host");
+    assert.ok(Number.isFinite(Date.parse(data.judgedAt)));
     assert.equal(data.pYes, 0.04);
-    assert.deepEqual(data.q2, { model, level: 2, probabilities: [0.05, 0.1, 0.85], confidence: 0.85 });
+    assert.deepEqual(data.q2, { model: "returned-score-version", modelRequested: model, upstreamProvider: null, level: 2, probabilities: [0.05, 0.1, 0.85], confidence: 0.85 });
 
     const missing = await judge(providerRequest(provider), env, () => assert.fail("unexpected fetch"));
     assert.equal(missing.status, 503);
@@ -249,7 +251,7 @@ test("refusal, provider errors and missing settings are explicit",async()=>{
   });
   assert.equal(refused.status,422);
   assert.equal((await judge(providerRequest("openai"),config,async()=>new Response("",{status:401}))).status,502);
-  for(const [id,status] of [["openai",503],["microsoft",503],["fake",400]]){
+  for(const [id,status] of [["openai",503],["microsoft",400],["fake",400]]){
     assert.equal((await judge(providerRequest(id),env,()=>assert.fail())).status,status);
   }
   assert.equal(levelProbabilities({probabilities:[0.1,0.2,0.7,0.2]},q2.criteria),null);

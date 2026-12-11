@@ -5,7 +5,6 @@ const instruction =
 const task = "공백으로 구분된 정수 중 짝수만 골라 그 합을 출력하세요.";
 const providerSettings = {
   jev: "JEV_API_KEY와 JEV_MODEL",
-  microsoft: "MS_API_KEY, MS_SYSTEMONE_URL, MS_DEPLOYMENT",
   openai: "OPENAI_API_KEY",
   "ms-openrouter": "OPENROUTER_API_KEY",
   gemini: "OPENROUTER_API_KEY",
@@ -47,6 +46,18 @@ export function levelProbabilities(answer, labels) {
   if (out.some((p) => !Number.isFinite(p) || p < 0 || p > 1)) return null;
   const total = out.reduce((a, b) => a + b, 0);
   return Math.abs(total - 1) <= 0.02 ? out : null;
+}
+
+// Each question is a separate upstream call and may be routed differently.
+function modelRecord(config, response) {
+  const actualProvider = typeof response.provider === "string" && response.provider.trim()
+    ? response.provider.trim()
+    : null;
+  return {
+    modelRequested: config.model,
+    model: response.model,
+    upstreamProvider: actualProvider ?? (config.name === "OpenRouter" ? null : config.name),
+  };
 }
 
 export async function judge(request, env, send = fetch) {
@@ -94,9 +105,12 @@ export async function judge(request, env, send = fetch) {
   const provider = body.provider === undefined ? "jev" : body.provider;
   if (typeof provider !== "string" || !Object.hasOwn(providerSettings, provider))
     return reply(400, { error: "지원하지 않는 모델 선택입니다." });
+  const labelMode = body.labelMode === undefined ? "numeric" : body.labelMode;
+  if (!["numeric", "description"].includes(labelMode) ||
+      (provider !== "openai" && body.labelMode !== undefined))
+    return reply(400, { error: "GPT 단계 이름 형식을 확인하세요." });
+  const scoreLabels = q2.criteria.map((text, i) => labelMode === "description" ? text : String(i));
   const config = providerConfig(provider, env);
-  if (!config && provider === "microsoft")
-    return reply(503, { error: "이전 화면에서 Microsoft Foundry를 선택했습니다. 페이지를 새로고침한 뒤 Microsoft Decision 1.1 (OpenRouter)을 선택하세요." });
   if (!config) return reply(503, { error: `Worker 설정을 확인하세요 (${providerSettings[provider]}).` });
   if (!(await env.DEMO_LIMIT.limit({ key: "jev-demo" })).success) {
     return reply(429, { error: "호출이 많습니다. 1분 뒤 다시 시도하세요." });
@@ -113,7 +127,7 @@ export async function judge(request, env, send = fetch) {
         ...config.headers,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(provider === "openai" ? decisionRequest(state, questions, config.model) : { model: config.model, state, questions }),
+      body: JSON.stringify(provider === "openai" ? decisionRequest(state, questions, config.model, scoreLabels) : { model: config.model, state, questions }),
     });
   const start = Date.now();
   try {
@@ -134,7 +148,7 @@ export async function judge(request, env, send = fetch) {
     if (predicate?.type === "refusal" || score?.type === "refusal")
       return reply(422, { error: `${config.name}에서 이 질문의 판정을 거절했습니다.` });
     const pYes = isOpenAI ? (predicate?.type === "predicate" ? predicate.probability : null) : predicate?.noul;
-    const probs = levelProbabilities(isOpenAI ? decisionScores(score, q2.criteria.length) : score, q2.criteria);
+    const probs = levelProbabilities(isOpenAI ? decisionScores(score, scoreLabels) : score, q2.criteria);
     if (
       !Number.isFinite(pYes) ||
       pYes < 0 ||
@@ -152,11 +166,13 @@ export async function judge(request, env, send = fetch) {
     const level = probs.indexOf(Math.max(...probs));
     return reply(200, {
       sample, provider,
-      model: noulData.model,
+      ...modelRecord(config, noulData),
+      judgedAt: new Date().toISOString(),
       pYes,
       verdict: pYes === 0.5 ? "보류" : pYes > 0.5 ? "예" : "아니오",
       q2: {
-        model: scoreData.model,
+        ...modelRecord(config, scoreData),
+        ...(isOpenAI && { labelMode }),
         level,
         probabilities: probs,
         confidence: probs[level],
