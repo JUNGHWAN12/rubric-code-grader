@@ -14,12 +14,20 @@ from app.db import DEFAULT_DB
 from app.grading.batch import run_dev_tests
 from app.grading.preprocess import preprocess
 from app.grading.runner import run_answer
+from app.judges.batch import run_judgments
+from app.judges.client import MODELS
 from app.research.export import export_tests
 
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m app")
     commands = parser.add_subparsers(dest="group", required=True)
+    judge = commands.add_parser("judge", help="개발용 가상 답안 일괄 판정")
+    batch = judge.add_subparsers(dest="action", required=True).add_parser("run")
+    batch.add_argument("--split", required=True, choices=["dev"])
+    batch.add_argument("--runs", required=True, type=int, help="목표 회차 수. 완료한 회차는 재사용")
+    batch.add_argument("--model", action="append", choices=MODELS, help="반복 지정 가능. 기본은 네 모델")
+    batch.add_argument("--dry-run", action="store_true", help="Worker 호출 없이 남은 작업 수 확인")
     check = commands.add_parser("check", help="별도 DB에서 공개된 점검용 가상 답안 1,200건 대조")
     checks = check.add_subparsers(dest="action", required=True)
     checks.add_parser("import", help="과제별 원본과 테스트를 확인하고 점검 DB에 등록")
@@ -46,7 +54,7 @@ def main():
     export = commands.add_parser("export", help="개발용 C1·C2 결과 CSV 내보내기")
     export.add_argument("action", choices=["tests"])
     export.add_argument("output", type=Path)
-    for action in (ingest, split, test, export):
+    for action in (ingest, split, test, export, batch):
         action.add_argument("--db", type=Path, default=DEFAULT_DB, help="연구용 SQLite 파일")
     args = parser.parse_args()
     if args.group == "test" and bool(args.task) == bool(args.split):
@@ -54,7 +62,14 @@ def main():
     root = Path.cwd()
     try:
         bundle = load_bundle(root)
-        if args.group == "check":
+        if args.group == "judge":
+            report = run_judgments(args.db, bundle, args.runs, args.model or MODELS,
+                                   dry_run=args.dry_run,
+                                   progress=lambda n, total: print(f"{n}/{total}건 완료", file=sys.stderr))
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            if report["stopped"]:
+                parser.exit(1)
+        elif args.group == "check":
             records = read_fixtures(root, bundle)
             if args.action == "import":
                 report = prepare(root, bundle, records)
@@ -95,6 +110,10 @@ def main():
                 **run_answer(code, card),
             }
             print(json.dumps(report, ensure_ascii=False, indent=2))
+    except KeyboardInterrupt:
+        if args.group == "judge":
+            parser.exit(130, "\n판정을 중단했습니다. 같은 명령으로 미완료 작업을 재개할 수 있습니다.\n")
+        raise
     except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 

@@ -47,6 +47,34 @@ CREATE TABLE IF NOT EXISTS test_results (
     tested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (answer_id, bundle_hash)
 );
+CREATE TABLE IF NOT EXISTS judge_reviews (
+    answer_id TEXT NOT NULL REFERENCES answers(answer_id),
+    bundle_hash TEXT NOT NULL REFERENCES bundles(hash),
+    reason TEXT NOT NULL,
+    PRIMARY KEY (answer_id, bundle_hash)
+);
+CREATE TABLE IF NOT EXISTS judge_attempts (
+    id INTEGER PRIMARY KEY,
+    answer_id TEXT NOT NULL REFERENCES answers(answer_id),
+    item TEXT NOT NULL,
+    model TEXT NOT NULL,
+    bundle_hash TEXT NOT NULL REFERENCES bundles(hash),
+    run INTEGER NOT NULL CHECK (run > 0),
+    started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at TEXT,
+    state TEXT NOT NULL DEFAULT 'started'
+        CHECK (state IN ('started', 'interrupted', 'failed', 'final')),
+    http_status INTEGER,
+    error TEXT,
+    response TEXT,
+    level TEXT,
+    confidence REAL,
+    review TEXT,
+    model_changed INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS judge_final_key
+    ON judge_attempts(answer_id, item, model, bundle_hash, run) WHERE state='final';
+CREATE VIEW IF NOT EXISTS judgments AS SELECT * FROM judge_attempts WHERE state='final';
 """
 
 
