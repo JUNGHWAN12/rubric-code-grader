@@ -12,7 +12,7 @@ IMAGE = "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7a
 def run_answer(code: str, task: dict) -> dict:
     """Run the task's C1 and C2 cases in order and report each failed case."""
     cases = [(group, case) for group in ("C1", "C2") for case in task["tests"][group]]
-    payload = {"code": code, "inputs": [case["input"] for _, case in cases]}
+    payload = {"code": code.removeprefix("\ufeff"), "inputs": [case["input"] for _, case in cases]}
     name = "rubric-" + uuid4().hex
     sandbox = Path(__file__).with_name("_sandbox.py").read_text(encoding="utf-8")
     command = [

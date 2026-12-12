@@ -97,7 +97,7 @@ export async function judge(request, env, send = fetch) {
   const provider = body.provider === undefined ? "jev" : body.provider;
   if (typeof provider !== "string" || !Object.hasOwn(providerSettings, provider))
     return reply(400, { error: "지원하지 않는 모델 선택입니다." });
-  const labelMode = body.labelMode === undefined ? "numeric" : body.labelMode;
+  const labelMode = body.labelMode === undefined ? "description" : body.labelMode;
   if (!["numeric", "description"].includes(labelMode) ||
       (provider !== "openai" && body.labelMode !== undefined))
     return reply(400, { error: "GPT 단계 이름 형식을 확인하세요." });

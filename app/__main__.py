@@ -3,37 +3,72 @@
 import argparse
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
+import sys
 
+from app.answers import import_answers, split_answers
 from app.config import bundle_hash, load_bundle, worker_spec
+from app.db import DEFAULT_DB
+from app.grading.batch import run_dev_tests
 from app.grading.preprocess import preprocess
 from app.grading.runner import run_answer
+from app.research.export import export_tests
 
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m app")
     commands = parser.add_subparsers(dest="group", required=True)
+    answers = commands.add_parser("answers", help="가상 답안 등록 및 분리")
+    actions = answers.add_subparsers(dest="action", required=True)
+    ingest = actions.add_parser("import", help="CSV 또는 JSONL 파일 등록")
+    ingest.add_argument("file", type=Path)
+    ingest.add_argument("--split-seed", type=int, help="선택 시 등록과 동시에 분리를 고정")
+    split = actions.add_parser("split", help="개발용 30%, 검증용 70% 분리 고정")
+    split.add_argument("--seed", type=int, required=True)
+    split.add_argument("--preview", action="store_true", help="분리를 고정하지 않고 집계만 확인")
     spec = commands.add_parser("spec")
     spec.add_argument("action", choices=["export"])
     test = commands.add_parser("test")
     test.add_argument("action", choices=["run"])
-    test.add_argument("--task", required=True, choices=["T1", "T2", "T3", "T4"])
+    test.add_argument("--task", choices=["T1", "T2", "T3", "T4"])
     source = test.add_mutually_exclusive_group(required=True)
     source.add_argument("--reference", action="store_true")
     source.add_argument("--code", type=Path, help="가상 답안 Python 파일")
+    source.add_argument("--split", choices=["dev"], help="분리가 고정된 개발용 답안 일괄 실행")
+    export = commands.add_parser("export", help="개발용 C1·C2 결과 CSV 내보내기")
+    export.add_argument("action", choices=["tests"])
+    export.add_argument("output", type=Path)
+    for action in (ingest, split, test, export):
+        action.add_argument("--db", type=Path, default=DEFAULT_DB, help="연구용 SQLite 파일")
     args = parser.parse_args()
+    if args.group == "test" and bool(args.task) == bool(args.split):
+        parser.error("단건 실행은 --task와 함께, 일괄 실행은 --split dev만 지정하세요.")
     root = Path.cwd()
     try:
         bundle = load_bundle(root)
-        if args.group == "spec":
+        if args.group == "answers":
+            if args.action == "import":
+                report = import_answers(args.db, args.file, bundle, split_seed=args.split_seed)
+            else:
+                report = split_answers(args.db, args.seed, bundle, preview=args.preview)
+            if report.get("split", report).get("coverage_met") is False:
+                print("검증용 의도 단계별 15건 미충족. shortfalls에서 부족한 건수를 확인하세요.",
+                      file=sys.stderr)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        elif args.group == "export":
+            print(json.dumps(export_tests(args.db, args.output, bundle), ensure_ascii=False, indent=2))
+        elif args.group == "spec":
             document = worker_spec(bundle)
             target = root / "worker/src/spec.json"
             target.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(target, document["spec_hash"])
+        elif args.split:
+            print(json.dumps(run_dev_tests(args.db, bundle), ensure_ascii=False, indent=2))
         else:
             card = bundle["tasks"][args.task]
-            code = card["reference"] if args.reference else args.code.read_text(encoding="utf-8")
-            checked = preprocess(args.task, code, "")
+            code = card["reference"] if args.reference else args.code.read_text(encoding="utf-8-sig")
+            checked = preprocess(args.task, code, "", tasks=bundle["tasks"])
             report = {
                 "task": args.task,
                 "bundle_hash": bundle_hash(bundle),
@@ -41,7 +76,7 @@ def main():
                 **run_answer(code, card),
             }
             print(json.dumps(report, ensure_ascii=False, indent=2))
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"{error}\n")
 
 

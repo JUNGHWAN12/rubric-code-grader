@@ -7,3 +7,12 @@ worker/.env*
 
 .venv/
 __pycache__/
+
+# Local synthetic research inputs, SQLite databases and WAL sidecars
+/data/
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*

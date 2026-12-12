@@ -26,7 +26,7 @@ export default function JevTest() {
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [provider, setProvider] = useState("jev");
-  const [labelMode, setLabelMode] = useState("numeric");
+  const [labelMode, setLabelMode] = useState("description");
   const resultKey = provider === "openai" ? `openai-${labelMode}` : provider;
   const [sample, setSample] = useState("A");
   const [pending, setPending] = useState(false);
@@ -77,7 +77,7 @@ export default function JevTest() {
       if (
         (data.provider ?? "jev") !== provider ||
         data.sample !== sample ||
-        (provider === "openai" && (data.q2?.labelMode ?? "numeric") !== labelMode) ||
+        (provider === "openai" && data.q2?.labelMode !== labelMode) ||
         !Number.isFinite(data.pYes) ||
         !Number.isFinite(data.elapsedMs) ||
         !Array.isArray(data.q2?.probabilities) ||
@@ -145,8 +145,8 @@ export default function JevTest() {
             <label>
               GPT 단계 이름
               <select value={labelMode} onChange={(e) => { setLabelMode(e.target.value); setError(""); }}>
-                <option value="numeric">숫자 (0·1·2)</option>
                 <option value="description">루브릭 기술어 문장</option>
+                <option value="numeric">숫자 (0·1·2, 비교용)</option>
               </select>
             </label>
           )}

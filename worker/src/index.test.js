@@ -159,7 +159,7 @@ function providerRequest(provider, options = {}) {
 test("OpenAI decision questions and shuffled score labels match rubric order", async () => {
   const config={...env,JEV_API_KEY:undefined,OPENAI_API_KEY:"gpt-test"};
   const calls=[];
-  const res=await judge(providerRequest("openai"),config,async(url, init)=>{
+  const res=await judge(providerRequest("openai", { labelMode: "numeric" }),config,async(url, init)=>{
     const {input,model,questions}=JSON.parse(init.body);
     assert.equal(model,"gpt-6-luna");
     checkInput(input, "B", questions[0].type === "score");
@@ -170,6 +170,7 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
     assert.equal(init.headers.Authorization,"Bearer gpt-test");
     if (q.type === "score") {
       assert.equal(q.instructions, expectedQ2.instructions);
+      assert.deepEqual(q.levels.map(x => x.label), ["0", "1", "2"]);
       assert.deepEqual(q.levels.map(x => x.description), expectedQ2.criteria);
     }
     const answer=q.type==="predicate"?{probability:0.03}:
@@ -180,28 +181,32 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
   assert.deepEqual(calls,["predicate","score"]);
   const result=await res.json();
   assert.equal(result.q2.questionSpec, "0.1");
+  assert.equal(result.q2.labelMode, "numeric");
   assert.equal(result.q2.model,"gpt-response");
   assert.equal(result.provider,"openai");
   assert.deepEqual(result.q2.probabilities,[0.1,0.1,0.8]);
 });
 
-test("GPT rubric labels round-trip in rubric order", async () => {
+test("GPT defaults to rubric descriptions and restores rubric order", async () => {
   const config = { ...env, OPENAI_API_KEY: "fixture" };
-  const res = await judge(providerRequest("openai", { labelMode: "description" }), config, async (_, init) => {
+  const send = async (_, init) => {
     const { model, questions: [question] } = JSON.parse(init.body);
     const answer = { name: question.name, type: question.type };
     if (question.type === "score") {
-      assert.deepEqual(question.levels.map(level => level.label), q2.criteria);
+      assert.deepEqual(question.levels.map(level => level.label), expectedQ2.criteria);
       answer.probabilities = question.levels.map(({ label }, i) => ({ label, probability: [0.02, 0.07, 0.91][i] })).reverse();
     } else {
       answer.probability = 0.1;
     }
     return Response.json({ model, answers: [answer] });
-  });
-  assert.equal(res.status, 200);
-  const { q2: score } = await res.json();
-  assert.equal(score.labelMode, "description");
-  assert.deepEqual(score.probabilities, [0.02, 0.07, 0.91]);
+  };
+  for (const options of [{}, { labelMode: "description" }]) {
+    const res = await judge(providerRequest("openai", options), config, send);
+    assert.equal(res.status, 200);
+    const { q2: score } = await res.json();
+    assert.equal(score.labelMode, "description");
+    assert.deepEqual(score.probabilities, [0.02, 0.07, 0.91]);
+  }
   for (const [provider, labelMode] of [["openai", "custom"], ["gemini", "description"]]) {
     const bad = await judge(providerRequest(provider, { labelMode }), config, () => assert.fail());
     assert.equal(bad.status, 400);

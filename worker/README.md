@@ -14,7 +14,7 @@ Cloudflare Workers Builds에서 저장소의 루트 경로를 `/worker`로 설�
 | OpenRouter | `OPENROUTER_API_KEY` | Worker에서 Microsoft는 `microsoft/microsoft-decision-1.1-20261117`, Gemini는 `google/gemini-decision-1-20261111`을 사용합니다. |
 | OpenAI Decisions | `OPENAI_API_KEY` (Decisions 사용 권한이 있는 프로젝트 키) | 모델은 `gpt-6-luna`를 사용합니다. |
 
-같은 가상 답안을 고른 상태에서 모델을 바꿔 각각 판정하면 세션 화면에 모델별 최근 결과가 함께 남습니다. 답안을 바꾸면 비교 결과를 지웁니다. 짝수 합산 여부와 Q2 각각의 요청 모델, 응답 모델, 제공처를 표시합니다. OpenRouter가 제공처를 생략하면 미확인으로 남깁니다. **현재 판정 결과 JSON 저장**으로 현재 답안의 비교 결과와 판정 시각을 내려받을 수 있습니다. GPT는 숫자·루브릭 기술어 두 형식을 차례로 실행해 비교할 수 있습니다. A와 B 결과는 답안을 바꾸기 전에 각각 저장합니다. 공통 교사 암호와 요청 한도를 모든 모델에 적용합니다.
+같은 가상 답안을 고른 상태에서 모델을 바꿔 각각 판정하면 세션 화면에 모델별 최근 결과가 함께 남습니다. 답안을 바꾸면 비교 결과를 지웁니다. 짝수 합산 여부와 Q2 각각의 요청 모델, 응답 모델, 제공처를 표시합니다. OpenRouter가 제공처를 생략하면 미확인으로 남깁니다. **현재 판정 결과 JSON 저장**으로 현재 답안의 비교 결과와 판정 시각을 내려받을 수 있습니다. GPT는 루브릭 기술어 문장(`description`)이 기본입니다. Worker에 `labelMode`를 생략해도 같은 문장을 사용합니다. 12월 12일 비교 실험을 재현할 때는 숫자(`numeric`)를 선택할 수 있습니다. A와 B 결과는 답안을 바꾸기 전에 각각 저장합니다. 공통 교사 암호와 요청 한도를 모든 모델에 적용합니다.
 
 OpenRouter를 쓰려면 [키 관리](https://openrouter.ai/settings/keys)에서 키를 발급하고, Cloudflare Workers & Pages → rubric-code-grader → Settings → Variables and Secrets에서 **Secret** 유형으로 `OPENROUTER_API_KEY`를 추가한 뒤 배포합니다. 웹페이지에서 기존 교사용 암호를 입력하고 이름에 **(OpenRouter)**가 붙은 모델을 선택하세요. 두 모델은 같은 키로 OpenRouter의 `POST /api/alpha/decisions`를 호출합니다. [OpenRouter Decisions 규격](https://github.com/OpenRouterTeam/typescript-sdk/blob/main/docs/sdks/decisions/README.mdx)
 

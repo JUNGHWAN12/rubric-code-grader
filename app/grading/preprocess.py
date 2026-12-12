@@ -1,10 +1,14 @@
 """Prepare synthetic answers for grading without running the submitted Python."""
 
 import ast
+import builtins
 from dataclasses import dataclass
 import io
+from pathlib import Path
 import re
 import tokenize
+
+from app.config import load_bundle
 
 
 @dataclass(frozen=True)
@@ -25,27 +29,31 @@ _PRIVACY_PATTERNS = {
 }
 
 
-def preprocess(task_id: str, code: str, explanation: str) -> PreprocessedAnswer:
+def preprocess(task_id: str, code: str, explanation: str, *, tasks: dict | None = None) -> PreprocessedAnswer:
     """Flag common identifying patterns for human review, without retaining matches."""
+    if tasks is None:
+        tasks = load_bundle(Path(__file__).resolve().parents[2])["tasks"]
+    forbidden = set(tasks[task_id]["forbidden_calls"])
     flags = tuple(key for key, pattern in _PRIVACY_PATTERNS.items() if pattern.search(explanation))
-    source = code.replace("\r\n", "\n").replace("\r", "\n")
+    source = code.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError) as error:
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         return PreprocessedAnswer(code, None, (), flags, getattr(error, "lineno", None) or 1)
 
     calls = []
-    if task_id == "T3":
+    if forbidden:
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                func = node.func
-                if isinstance(func, ast.Name) and func.id in {"max", "index"}:
-                    calls.append((func.id, node.lineno))
-                elif isinstance(func, ast.Attribute) and func.attr == "index":
-                    calls.append(("index", node.lineno))
-                elif (isinstance(func, ast.Attribute) and func.attr == "max"
-                      and isinstance(func.value, ast.Name) and func.value.id == "builtins"):
-                    calls.append(("max", node.lineno))
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in forbidden:
+                calls.append((func.id, node.lineno))
+            elif isinstance(func, ast.Attribute) and func.attr in forbidden:
+                # A method like obj.max() is distinct from the builtin builtins.max().
+                on_builtins = isinstance(func.value, ast.Name) and func.value.id == "builtins"
+                if on_builtins or func.attr not in vars(builtins):
+                    calls.append((func.attr, node.lineno))
 
     cleaned = _without_annotations(source, tree)
     return PreprocessedAnswer(code, cleaned, tuple(sorted(calls, key=lambda hit: hit[1])), flags, None)

@@ -36,9 +36,66 @@ class RunnerTests(unittest.TestCase):
                 task = self.tasks[key]
                 result = run_answer(task["reference"].replace(original, wrong), task)
                 self.assertEqual((result["C1"]["passed"], result["C2"]["passed"]), passed, result)
+                if original == "if count == 0:":
+                    failure = result["C2"]["cases"][0]
+                    self.assertEqual(failure["error"], "runtime_error")
+                    self.assertTrue(failure["stderr_last_line"].startswith("ZeroDivisionError:"))
                 if key == "T3":
                     failed = [case["input"] for case in result["C2"]["cases"] if not case["passed"]]
                     self.assertEqual(failed, ["5", "7 7 1", "-3 -1 -8"])
+
+    def test_bom_reference(self):
+        task = self.tasks["T1"]
+        result = run_answer("\ufeff" + task["reference"], task)
+        self.assertEqual([result[group]["passed"] for group in ("C1", "C2")], [3, 2])
+
+    def test_supervisor_survives_sigint(self):
+        task = self.tasks["T1"]
+        code = "import os, signal\nos.kill(os.getppid(), signal.SIGINT)\n" + task["reference"]
+        result = run_answer(code, task)
+        self.assertEqual([result[group]["passed"] for group in ("C1", "C2")], [3, 2])
+
+    def test_deep_expression_reports_every_case(self):
+        result = run_answer("x = 1" + " + 1" * 200_000, self.tasks["T1"])
+        for group, count in (("C1", 3), ("C2", 2)):
+            cases = result[group]["cases"]
+            self.assertEqual([case["error"] for case in cases], ["syntax_error"] * count)
+
+    def test_supervisor_result_pipe_is_private(self):
+        code = """
+try:
+    with open("/proc/1/fd/1", "w"):
+        print("unexpected access")
+except PermissionError:
+    print("PermissionError")
+"""
+        task = {"tests": {
+            "C1": [{"input": "", "expected": "PermissionError"}],
+            "C2": [{"input": "", "expected": "something else"}],
+        }}
+        result = run_answer(code, task)
+        for group, passed in (("C1", True), ("C2", False)):
+            case, = result[group]["cases"]
+            self.assertEqual(case["output"].strip(), "PermissionError")
+            self.assertIsNone(case["error"])
+            self.assertIs(case["passed"], passed)
+
+    def test_stderr_keeps_only_bounded_last_line_on_failure(self):
+        code = """
+import sys
+print("earlier message", file=sys.stderr)
+if input() == "fail":
+    raise ValueError("한" * 200)
+print("OK")
+"""
+        task = {"tests": {"C1": [{"input": s, "expected": "OK"} for s in ("fail", "pass")], "C2": []}}
+        failed, passed = run_answer(code, task)["C1"]["cases"]
+        line = failed["stderr_last_line"]
+        self.assertTrue(line.startswith("ValueError: 한"))
+        self.assertLessEqual(len(line.encode()), 200)
+        self.assertNotIn("\ufffd", line)
+        self.assertTrue(passed["passed"])
+        self.assertFalse(passed.get("stderr_last_line"))
 
     def test_limits_and_errors(self):
         code = """

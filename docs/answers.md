@@ -1,0 +1,69 @@
+# 가상 답안 등록부터 C1·C2 결과 확인까지
+
+연구자 PC에서 만든 **가상 답안만** 사용한다. 실명과 작성자 코드의 대응표는 따로 보관한다. 이 과정은 모델 API를 호출하지 않는다. 등록 단계에서는 코드를 실행하지 않으며 테스트 명령만 일회용 Docker 컨테이너에서 답안을 실행한다.
+
+## 점검용 예제
+
+저장소 루트에서 [실행 환경 준비](superpowers/plans/2026-12-07-grader.md#1차-채점-엔진판)의 `uv sync --locked`와 고정된 Python 이미지 다운로드를 마친 뒤 실행한다. [예제 14건](../examples/answers.jsonl)은 명령을 점검하는 용도다. 연구용 자료와 섞이지 않도록 별도 DB를 지정했다.
+
+```sh
+uv run python -m app answers import examples/answers.jsonl --db data/demo.sqlite3 --split-seed 20261212
+uv run python -m app test run --split dev --db data/demo.sqlite3
+uv run python -m app export tests data/demo-results.csv --db data/demo.sqlite3
+```
+
+개발용 4건과 검증용 10건으로 고정된다. 이 예제는 작아서 검증용 단계별 15건 미충족 경고가 정상이다. 개발용 답안은 과제마다 한 건씩이며 CSV에는 C1·C2 사례 22행이 나온다. 다시 내보낼 때는 기존 파일을 덮어쓰지 않도록 새 파일명을 쓴다.
+
+## 연구용 설계표
+
+기본 DB는 `data/grader.sqlite3`다. `data/`는 Git에서 제외되며, 폴더를 직접 만들어 원본을 넣어도 된다. CSV는 첫 행에 아래 열 이름을 쓰고, 쉼표와 줄바꿈이 들어간 셀을 큰따옴표로 감싼다. JSONL은 같은 이름의 JSON 객체를 한 줄에 하나씩 쓴다. 두 형식 모두 UTF-8이며 파일 앞의 BOM을 허용한다.
+
+```csv
+answer_id,task,author_code,intended_level,error_type,out_of_scope,code,explanation,Q1,Q2,Q3,Q4
+```
+
+| 열 | 입력 방법 |
+| --- | --- |
+| `answer_id` | 전체 자료에서 고유한 답안 번호. 앞자리 0을 보존하려면 문자열로 쓴다. |
+| `task` | T1, T2, T3, T4 중 하나 |
+| `author_code` | 작성자별 익명 코드. 예를 들어 R1, C1 등 |
+| `intended_level` | 설계표의 전체 의도 수준. 예를 들어 상·중·하 등 연구자가 정한 값 |
+| `error_type` | 의도한 오류 유형. 없으면 빈 문자열 허용 |
+| `out_of_scope` | 범위 밖은 true, 범위 안은 false. 1·0 또는 예·아니오도 허용 |
+| `code` | 비어 있지 않은 코드 원문. 문법 오류 답안도 등록 가능 |
+| `explanation` | 설명문 원문. 설명이 없으면 빈 문자열 |
+| `Q1`, `Q2`, `Q3`, `Q4` | 선택 열. 항목별 의도 단계는 각각 0~3, 0~2, 0~3, 예·아니오. 미정이면 생략하거나 비워 둔다. |
+
+등록 시 설명문에서 이메일·휴대전화·학번·이름 표기 등 개인정보 의심 패턴을 검사한다. 자동 검사가 모든 개인정보를 찾을 수 없으므로 작성자 코드, 코드 원문과 설명문을 직접 확인한다. 파일 한 건이라도 형식 오류, 개인정보 의심, 같은 번호의 내용 충돌이 있으면 **해당 파일 전체**를 등록하지 않는다. 같은 번호로 같은 내용을 다시 등록하면 건수가 늘지 않는다. 다른 번호는 별개 답안으로 취급하므로 번호를 바꿔 중복 등록하지 않는다.
+
+## 분리 전에 확인할 사항
+
+```sh
+uv run python -m app answers import data/answers.csv
+uv run python -m app answers split --seed 20261212 --preview
+```
+
+- 예제 시드 대신 연구용으로 미리 정한 정수를 사용한다. 과제·작성자 코드·범위 안팎별로 묶는다. 전체의 30%를 반올림한 개발용 건수를 층별로 배분한다. 각 층 30%의 정수 부분을 먼저 배정하고 남은 자리는 소수 부분이 큰 층부터 배정한다. 동률과 층 내부 순서는 시드와 층 키 또는 답안 번호의 SHA-256으로 정하므로 원본 파일 순서와 무관하다.
+- `--preview`는 답안별 배정을 저장하지 않고 집계만 보여 준다. `validation_levels`는 범위 안 검증용 답안의 항목별 의도 단계 수다. 전체 의도 수준은 `validation_intended_levels`에 따로 집계하며 개별 단계를 추정하는 데 쓰지 않는다. `missing_levels`는 미입력 수, `shortfalls`는 최소 15건까지 더 필요한 수다. 실제 채점 결과의 단계별 분포는 추후 별도로 확인한다.
+- 부족한 단계가 있으면 같은 시드로 자료를 보완해 미리보기를 반복한다. 기준 미달은 경고로 표시하며 **확정 명령은 미달이어도 분리를 고정한다.** 번호를 유지한 채 기존 답안을 수정해야 한다면 완성된 원본을 새 DB 경로에 다시 등록한다.
+
+## 분리 고정과 실행
+
+```sh
+uv run python -m app answers split --seed 20261212
+uv run python -m app test run --split dev
+uv run python -m app export tests data/dev-tests.csv
+```
+
+분리를 확정하면 같은 시드로 다시 조회할 수 있다. 다른 시드와 새 답안 추가는 거부한다. 종합 설계표가 완성된 경우 등록할 때 `--split-seed`로 분리를 함께 고정할 수 있다. 이 단계는 이후의 연구 설정 잠금(v1.1)과 별개다.
+
+개발용 답안만 실행한다. 같은 설정 해시로 다시 실행하면 이미 저장한 결과를 재사용하고, 중단된 경우 남은 답안부터 이어서 실행한다. 실행기 코드나 Docker 이미지 자체는 설정 해시에 포함되지 않으므로 실행 환경을 바꿔 비교할 때는 별도 DB를 사용한다. 설정과 결과는 SQLite(WAL)에 보관한다. 백업 시에는 모든 명령 종료 후 DB와 내보낸 파일을 연구 자료 정책에 따라 암호화해 보관한다.
+
+CSV에는 현재 설정의 개발용 테스트가 모두 끝난 뒤에만 한 사례당 한 행을 쓴다. `passed`는 출력 일치 여부이며, `error`가 비어 있어도 출력이 다르면 실패다. `stderr_last_line`은 답안이 출력할 수 있는 진단용 문자열이다. 코드와 출력이 그대로 들어가므로 스프레드시트에서 수식으로 해석하지 않도록 분석 노트북에서 문자열로 읽는다.
+
+```python
+import pandas as pd
+
+cases = pd.read_csv("data/dev-tests.csv", encoding="utf-8-sig", dtype=str, keep_default_na=False)
+print(cases.groupby(["task", "group", "passed"]).size())
+```
