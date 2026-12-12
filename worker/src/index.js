@@ -1,5 +1,8 @@
 import spec from "./spec.json" with { type: "json" };
-import { providerConfig, decisionRequest, decisionScores } from "./providers.js";
+import { providerConfig, decisionRequest, decisionScores, levelProbabilities, modelRecord } from "./providers.js";
+import { judgeBatch } from "./batch.js";
+
+export { levelProbabilities };
 
 const instruction =
   "제시된 코드가 음수와 0을 포함한 임의의 정수 입력에서 짝수만 합산해 출력하는가?";
@@ -13,44 +16,6 @@ const providerSettings = {
 
 const { type, instructions, criteria } = spec.questions.Q2;
 export const q2 = { type, instructions, criteria };
-
-// System One의 단계별 확률(단계 이름 키, 숫자 키, 목록)을 단계 순서의 배열로 바꾼다. 형식이 맞지 않으면 null.
-export function levelProbabilities(answer, labels) {
-  const raw = answer?.probabilities;
-  const out = labels.map(() => NaN);
-  if (!raw || typeof raw !== "object" || Object.keys(raw).length !== labels.length) return null;
-  if (Array.isArray(raw)) {
-    raw.forEach((v, i) => {
-      if (i < labels.length) out[i] = typeof v === "object" && v ? v.probability : v;
-    });
-  } else if (raw && typeof raw === "object") {
-    const legend = answer?.legend && typeof answer.legend === "object" ? answer.legend : {};
-    for (const [key, value] of Object.entries(raw)) {
-      let i = labels.indexOf(key);
-      if (i < 0) {
-        const hit = Object.entries(legend).find(([, label]) => label === key);
-        if (hit) i = Number(hit[0]);
-      }
-      if (i < 0 && /^\d+$/.test(key)) i = Number(key);
-      if (Number.isInteger(i) && i >= 0 && i < labels.length) out[i] = value;
-    }
-  } else return null;
-  if (out.some((p) => !Number.isFinite(p) || p < 0 || p > 1)) return null;
-  const total = out.reduce((a, b) => a + b, 0);
-  return Math.abs(total - 1) <= 0.02 ? out : null;
-}
-
-// Each question is a separate upstream call and may be routed differently.
-function modelRecord(config, response) {
-  const actualProvider = typeof response.provider === "string" && response.provider.trim()
-    ? response.provider.trim()
-    : null;
-  return {
-    modelRequested: config.model,
-    model: response.model,
-    upstreamProvider: actualProvider ?? (config.name === "OpenRouter" ? null : config.name),
-  };
-}
 
 export async function judge(request, env, send = fetch) {
   const origin = request.headers.get("Origin");
@@ -178,4 +143,10 @@ export async function judge(request, env, send = fetch) {
     });
   }
 }
-export default { fetch: (request, env) => judge(request, env) };
+export default {
+  fetch(request, env) {
+    return new URL(request.url).pathname === "/v1/judge"
+      ? judgeBatch(request, env)
+      : judge(request, env);
+  },
+};
