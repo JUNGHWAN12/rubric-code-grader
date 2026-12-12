@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import spec from "./spec.json" with { type: "json" };
 import worker from "./index.js";
 import { judgeBatch } from "./batch.js";
@@ -9,9 +10,10 @@ const models = [
   "google/gemini-decision-1-20261111", "gpt-6-luna",
 ];
 const env = {
-  BATCH_TOKEN: "fixture-batch-secret", TEST_PASSWORD: "teacher-only",
-  JEV_MODEL: models[0], JEV_API_KEY: "fixture-jev-secret",
-  OPENROUTER_API_KEY: "fixture-router-secret", OPENAI_API_KEY: "fixture-gpt-secret",
+  // Generate disposable values for mocked requests. No live credentials are read.
+  BATCH_TOKEN: randomUUID(), TEST_PASSWORD: randomUUID(),
+  JEV_MODEL: models[0], JEV_API_KEY: randomUUID(),
+  OPENROUTER_API_KEY: randomUUID(), OPENAI_API_KEY: randomUUID(),
   WORKER_VERSION: "abcd".repeat(10),
   BATCH_LIMIT: { limit: async () => ({ success: true }) },
 };
