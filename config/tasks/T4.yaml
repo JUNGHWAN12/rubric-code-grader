@@ -1,0 +1,40 @@
+id: T4
+title: 증가 횟수 (인접 비교)
+description: 한 줄에 공백으로 구분한 정수들이 입력된다. 이웃한 두 값을 앞에서부터 차례로 비교해, 뒤의 값이 앞의 값보다 큰 경우가 몇 번인지 출력하는 프로그램을 작성하시오.
+example:
+  input: 1 3 2 5 6
+  output: '3'
+constraints: 없음
+forbidden_calls: []
+steps:
+  - ① 이웃한 두 값을 처음부터 끝까지 차례로 비교한다
+  - ② 뒤의 값이 더 크면 횟수를 센다
+  - ③ 횟수를 출력한다
+boundary_cases:
+  - 값이 하나도 없는 입력
+  - 값이 하나뿐인 입력(비교할 이웃이 없음)
+  - 같은 값이 이어지는 입력
+tests:
+  C1:
+    - input: 1 3 2 5 6
+      expected: '3'
+    - input: 1 2 3
+      expected: '2'
+  C2:
+    - input: ''
+      expected: '0'
+    - input: '4'
+      expected: '0'
+    - input: 5 5 5
+      expected: '0'
+boundary_error: 반복 범위를 끝까지 잡아 생기는 인덱스 오류
+in_scope: 위치로 이웃한 값을 비교하거나 이전 값을 변수에 기억하며 비교
+out_of_scope: zip()과 리스트 내포로 한 줄에 계산
+notes: ''
+reference: |
+  numbers = list(map(int, input().split()))
+  count = 0
+  for pos in range(len(numbers) - 1):
+      if numbers[pos + 1] > numbers[pos]:
+          count = count + 1
+  print(count)

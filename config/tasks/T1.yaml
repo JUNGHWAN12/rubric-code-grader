@@ -1,0 +1,44 @@
+id: T1
+title: 합계와 평균 (누적)
+description: 한 줄에 공백으로 구분한 정수들이 입력된다. 입력된 값의 합계와 평균을 한 줄에 공백 하나로 구분해 출력하는 프로그램을 작성하시오. 평균은 반올림하여 소수 첫째 자리까지 출력한다. 입력된 값이 하나도 없으면 '자료 없음'을 출력한다.
+example:
+  input: 80 90 70
+  output: 240 80.0
+constraints: 없음
+forbidden_calls: []
+steps:
+  - ① 값을 차례로 더해 합계를 누적한다
+  - ② 값의 개수를 구한다
+  - ③ 반복이 끝난 뒤 평균을 구한다
+boundary_cases:
+  - 값이 하나도 없는 입력
+  - 값이 하나뿐인 입력
+tests:
+  C1:
+    - input: 80 90 70
+      expected: 240 80.0
+    - input: 1 2
+      expected: 3 1.5
+    - input: 1 2 2
+      expected: 5 1.7
+  C2:
+    - input: ''
+      expected: 자료 없음
+    - input: '100'
+      expected: 100 100.0
+boundary_error: 0으로 나누기
+in_scope: 반복문으로 합계를 누적하고 개수는 반복으로 세거나 len()으로 구함
+out_of_scope: sum()으로 반복 없이 합계를 구함
+notes: 테스트에는 반올림 방식에 따라 결과가 달라지는 값을 쓰지 않는다.
+reference: |
+  numbers = list(map(int, input().split()))
+  total = 0
+  count = 0
+  for value in numbers:
+      total = total + value
+      count = count + 1
+  if count == 0:
+      print("자료 없음")
+  else:
+      average = total / count
+      print(total, round(average, 1))

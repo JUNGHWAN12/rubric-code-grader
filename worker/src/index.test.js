@@ -12,6 +12,22 @@ const env = {
   DEMO_LIMIT: allow,
   AUTH_LIMIT: allow,
 };
+const expectedQ2 = {
+  type: "score",
+  instructions: "학생 코드에서 반복 변수를 뺀 변수 이름 가운데 역할을 알 수 없는 이름이 얼마나 되는가? 들여쓰기, 줄 바꿈, 코드 길이는 판단하지 않는다.",
+  criteria: [
+    "역할을 알 수 없는 이름이 절반 이상이다.",
+    "역할을 알 수 없는 이름이 있지만 절반에는 못 미친다.",
+    "모든 이름이 역할을 드러낸다.",
+  ],
+};
+
+function checkInput(input, sample, isScore) {
+  const code = `numbers = list(map(int, input().split()))\nprint(sum(n for n in numbers if n % 2 == ${sample === "A" ? 0 : 1}))`;
+  const task = "공백으로 구분된 정수 중 짝수만 골라 그 합을 출력하세요.";
+  assert.equal(input, isScore ? code : `과제\n${task}\n\n제출 코드\n${code}`);
+}
+
 function request(sample, password = "fixture", from = origin, ip = "203.0.113.7") {
   return new Request("https://example.test/api/judge", {
     method: "POST",
@@ -57,13 +73,12 @@ for (const [sample, probability, expected] of [
       assert.equal(init.redirect, "manual");
       assert.equal(init.headers.Authorization, "Bearer mock-key");
       assert.equal(body.model, "jev-1.13.0");
-      assert.ok(body.state.endsWith(sample === "A" ? "== 0))" : "== 1))"));
+      checkInput(body.state, sample, body.questions.variable_names);
       assert.equal(Object.keys(body.questions).length, 1);
     }
     const score = calls.find((c) => c.body.questions.variable_names).body.questions.variable_names;
-    assert.equal(score.type, "score");
-    assert.deepEqual(score.criteria, q2.criteria);
-    assert.deepEqual(data.q2, { model: "jev-1.13.0", modelRequested: env.JEV_MODEL, upstreamProvider: "Jev", level: 2, probabilities: [0.02, 0.08, 0.9], confidence: 0.9 });
+    assert.deepEqual(score, expectedQ2);
+    assert.deepEqual(data.q2, { questionSpec: "0.1", model: "jev-1.13.0", modelRequested: env.JEV_MODEL, upstreamProvider: "Jev", level: 2, probabilities: [0.02, 0.08, 0.9], confidence: 0.9 });
   });
 }
 
@@ -147,13 +162,16 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
   const res=await judge(providerRequest("openai"),config,async(url, init)=>{
     const {input,model,questions}=JSON.parse(init.body);
     assert.equal(model,"gpt-6-luna");
-    assert.ok(input.endsWith("== 1))"));
+    checkInput(input, "B", questions[0].type === "score");
     assert.equal(questions.length,1);
     const [q]=questions;
     calls.push(q.type);
     assert.equal(url,"https://api.openai.com/v1/decisions");
     assert.equal(init.headers.Authorization,"Bearer gpt-test");
-    if(q.type==="score") assert.deepEqual(q.levels.map(x=>x.description),q2.criteria);
+    if (q.type === "score") {
+      assert.equal(q.instructions, expectedQ2.instructions);
+      assert.deepEqual(q.levels.map(x => x.description), expectedQ2.criteria);
+    }
     const answer=q.type==="predicate"?{probability:0.03}:
       {probabilities:[{label:"2",value:2,probability:0.8},{label:"0",value:0,probability:0.1},{label:"1",value:1,probability:0.1}]};
     return Response.json({model:"gpt-response",answers:[{name:q.name,type:q.type,...answer}]});
@@ -161,6 +179,7 @@ test("OpenAI decision questions and shuffled score labels match rubric order", a
   assert.equal(res.status,200);
   assert.deepEqual(calls,["predicate","score"]);
   const result=await res.json();
+  assert.equal(result.q2.questionSpec, "0.1");
   assert.equal(result.q2.model,"gpt-response");
   assert.equal(result.provider,"openai");
   assert.deepEqual(result.q2.probabilities,[0.1,0.1,0.8]);
@@ -202,13 +221,13 @@ for (const [provider, model] of [
       assert.equal(init.redirect, "manual");
       const body = JSON.parse(init.body);
       assert.equal(body.model, model);
-      assert.ok(body.state.endsWith("== 1))"));
+      checkInput(body.state, "B", body.questions.variable_names);
       calls.push(Object.keys(body.questions));
       if (body.questions.sums_even) {
         assert.equal(body.questions.sums_even.type, "noul");
         return Response.json({ model, provider: "gate-host", answers: { sums_even: { type: "noul", noul: 0.04 } } });
       }
-      assert.deepEqual(body.questions.variable_names, q2);
+      assert.deepEqual(body.questions.variable_names, expectedQ2);
       return Response.json({ model: "returned-score-version", answers: {
         variable_names: { type: "score", score: 1.8, probabilities: { 0: 0.05, 1: 0.1, 2: 0.85 } },
       } });
@@ -223,7 +242,7 @@ for (const [provider, model] of [
     assert.equal(data.upstreamProvider, "gate-host");
     assert.ok(Number.isFinite(Date.parse(data.judgedAt)));
     assert.equal(data.pYes, 0.04);
-    assert.deepEqual(data.q2, { model: "returned-score-version", modelRequested: model, upstreamProvider: null, level: 2, probabilities: [0.05, 0.1, 0.85], confidence: 0.85 });
+    assert.deepEqual(data.q2, { questionSpec: "0.1", model: "returned-score-version", modelRequested: model, upstreamProvider: null, level: 2, probabilities: [0.05, 0.1, 0.85], confidence: 0.85 });
 
     const missing = await judge(providerRequest(provider), env, () => assert.fail("unexpected fetch"));
     assert.equal(missing.status, 503);

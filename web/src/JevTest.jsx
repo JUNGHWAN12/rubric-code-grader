@@ -103,8 +103,7 @@ export default function JevTest() {
     <details className="card jev-test">
       <summary>교사용 모델 API 테스트</summary>
       <p>
-        편집기와 별도로 Colab의 고정 가상 답안을 전송합니다. 예/아니오 질문과 Q2
-        점수형 질문을 따로 보내 단계별 확률을 함께 확인합니다.
+        편집기와 별도로 Colab의 고정 가상 답안을 전송합니다. 짝수 합산 여부는 과제와 코드를, Q2 변수 이름은 코드만 보내 판정합니다.
       </p>
       <form onSubmit={submit}>
         <fieldset disabled={pending}>
@@ -178,7 +177,7 @@ export default function JevTest() {
             <br />
             <ModelRecord result={result} />
             <br />
-            {`Q2 변수 이름 · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")}`}
+            {`Q2 변수 이름 (${result.q2.questionSpec ? `v${result.q2.questionSpec}` : "버전 미기록"}) · 단계 ${result.q2.level} · 단계별 확률 ${result.q2.probabilities.map((p) => p.toFixed(2)).join(" / ")}`}
             <br />
             {result.q2.labelMode && <small>단계 이름 {result.q2.labelMode === "numeric" ? "숫자" : "기술어 문장"} · </small>}
             <ModelRecord result={result.q2} />

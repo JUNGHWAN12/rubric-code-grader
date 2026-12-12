@@ -1,3 +1,4 @@
+import spec from "./spec.json" with { type: "json" };
 import { providerConfig, decisionRequest, decisionScores } from "./providers.js";
 
 const instruction =
@@ -10,17 +11,8 @@ const providerSettings = {
   gemini: "OPENROUTER_API_KEY",
 };
 
-// 질문 명세 v0.1의 Q2(변수 이름의 적절성). 단계별 확률 반환과 한국어 질문 처리를 함께 확인한다.
-export const q2 = {
-  type: "score",
-  instructions:
-    "반복 변수(반복문이 도는 데 쓰는 i, x 등)를 뺀 변수 이름이 합계, 개수, 최댓값, 위치 같은 역할을 드러내는가? 한글 이름과 sum, max 같은 내장 함수 이름도 역할이 드러나면 인정한다.",
-  criteria: [
-    "모든 이름의 역할을 알 수 없다.",
-    "역할을 알 수 없는 이름이 일부 있다.",
-    "모든 이름이 역할을 드러낸다.",
-  ],
-};
+const { type, instructions, criteria } = spec.questions.Q2;
+export const q2 = { type, instructions, criteria };
 
 // System One의 단계별 확률(단계 이름 키, 숫자 키, 목록)을 단계 순서의 배열로 바꾼다. 형식이 맞지 않으면 null.
 export function levelProbabilities(answer, labels) {
@@ -116,9 +108,9 @@ export async function judge(request, env, send = fetch) {
     return reply(429, { error: "호출이 많습니다. 1분 뒤 다시 시도하세요." });
   }
   const code = `numbers = list(map(int, input().split()))\nprint(sum(n for n in numbers if n % 2 == ${sample === "A" ? 0 : 1}))`;
-  const state = `과제\n${task}\n\n제출 코드\n${code}`;
+  const predicateState = `과제\n${task}\n\n제출 코드\n${code}`;
   // 항목마다 따로 호출한다(개발 계획서의 원칙).
-  const ask = (questions) =>
+  const ask = (state, questions) =>
     send(config.url, {
       method: "POST",
       redirect: "manual",
@@ -132,8 +124,8 @@ export async function judge(request, env, send = fetch) {
   const start = Date.now();
   try {
     const [resNoul, resScore] = await Promise.all([
-      ask({ sums_even: { type: "noul", instructions: instruction } }),
-      ask({ variable_names: q2 }),
+      ask(predicateState, { sums_even: { type: "noul", instructions: instruction } }),
+      ask(code, { variable_names: q2 }),
     ]);
     for (const res of [resNoul, resScore]) {
       if (!res.ok)
@@ -172,6 +164,7 @@ export async function judge(request, env, send = fetch) {
       verdict: pYes === 0.5 ? "보류" : pYes > 0.5 ? "예" : "아니오",
       q2: {
         ...modelRecord(config, scoreData),
+        questionSpec: spec.version,
         ...(isOpenAI && { labelMode }),
         level,
         probabilities: probs,

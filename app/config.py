@@ -49,3 +49,22 @@ def bundle_hash(bundle: dict) -> str:
     """Hash canonical UTF-8 JSON. Rubric level and test case order is significant."""
     canonical = json.dumps(bundle, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def spec_hash(spec: dict) -> str:
+    """The embedded digest is not part of its own input."""
+    return bundle_hash({key: value for key, value in spec.items() if key != "spec_hash"})
+
+
+def worker_spec(bundle: dict) -> dict:
+    """Only package the prompt fields used by the Worker."""
+    spec = {
+        "version": bundle["question_spec"]["version"],
+        "questions": bundle["question_spec"]["questions"],
+        "tasks": {
+            key: {"description": card["description"], "steps": card["steps"]}
+            for key, card in bundle["tasks"].items()
+        },
+    }
+    spec["spec_hash"] = spec_hash(spec)
+    return spec
