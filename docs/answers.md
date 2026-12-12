@@ -2,7 +2,23 @@
 
 연구자 PC에서 만든 **가상 답안만** 사용한다. 실명과 작성자 코드의 대응표는 따로 보관한다. 이 과정은 모델 API를 호출하지 않는다. 등록 단계에서는 코드를 실행하지 않으며 테스트 명령만 일회용 Docker 컨테이너에서 답안을 실행한다.
 
-## 점검용 예제
+## 점검용 가상 답안 1,200건
+
+[공개된 AI 생성 자료](../examples/check-answers/README.md)를 이용해 격리 실행기와 전처리를 점검한다. [실행 환경 준비](superpowers/plans/2026-12-07-grader.md#1차-채점-엔진판)에 따라 의존성과 고정된 Docker 이미지를 준비한 뒤 저장소 루트에서 실행한다.
+
+```sh
+uv run python -m app check import
+uv run python -m app check run --jobs 4
+uv run python -m app check report
+```
+
+- `import`는 과제 카드와 원본 테스트의 순서·입력·기대 출력을 확인하고, 과제별 300건을 `data/check-answers.jsonl`로 변환해 `data/check.sqlite3`에 등록한다. 재등록해도 중복으로 저장하지 않는다. 기존 변환 파일이 다르면 덮어쓰지 않고 중단한다.
+- `run`은 답안마다 일회용 컨테이너를 사용한다. `--jobs`는 동시 실행 수로 기본값은 1이며 8까지 지정할 수 있다. 중단한 경우 같은 명령으로 저장되지 않은 답안부터 이어서 실행한다.
+- `report`는 저장된 결과를 원본의 `C1_detail`·`C2_detail`과 사례별로 대조한다. `run` 종료 시에도 같은 보고서가 나온다. 미실행 답안(`pending`), 판정 차이(`mismatches`), 주석·금지 함수 처리 문제(`preprocessing_issues`)가 하나라도 있으면 `verified`가 false이고 종료 코드는 1이다.
+
+총 6,600사례에서 `passed`는 정답 출력 수이고, `matched`는 의도한 오답까지 포함해 예상 판정과 일치한 수다. 예를 들어 오류가 나도록 만든 답안이 예상대로 실패하면 대조 성공으로 센다. 이 수치는 실행기를 검증하는 데만 쓴다. 점검용 DB는 연구용 분리·실행·내보내기 명령에서 열 수 없고, 이 자료로 모델의 일치도나 임계값을 정하지 않는다.
+
+## 명령 점검용 예제 14건
 
 저장소 루트에서 [실행 환경 준비](superpowers/plans/2026-12-07-grader.md#1차-채점-엔진판)의 `uv sync --locked`와 고정된 Python 이미지 다운로드를 마친 뒤 실행한다. [예제 14건](../examples/answers.jsonl)은 명령을 점검하는 용도다. 연구용 자료와 섞이지 않도록 별도 DB를 지정했다.
 

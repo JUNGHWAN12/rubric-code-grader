@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from app.answers import import_answers, split_answers
+from app.answers.check import prepare, read_fixtures, replay, summarize
 from app.config import bundle_hash, load_bundle, worker_spec
 from app.db import DEFAULT_DB
 from app.grading.batch import run_dev_tests
@@ -19,6 +20,12 @@ from app.research.export import export_tests
 def main():
     parser = argparse.ArgumentParser(prog="python -m app")
     commands = parser.add_subparsers(dest="group", required=True)
+    check = commands.add_parser("check", help="별도 DB에서 공개된 점검용 가상 답안 1,200건 대조")
+    checks = check.add_subparsers(dest="action", required=True)
+    checks.add_parser("import", help="과제별 원본과 테스트를 확인하고 점검 DB에 등록")
+    run = checks.add_parser("run", help="미완료 점검용 답안을 Docker에서 실행하고 대조")
+    run.add_argument("--jobs", type=int, default=1, choices=range(1, 9), help="동시 컨테이너 수")
+    checks.add_parser("report", help="실행 없이 저장된 결과만 대조")
     answers = commands.add_parser("answers", help="가상 답안 등록 및 분리")
     actions = answers.add_subparsers(dest="action", required=True)
     ingest = actions.add_parser("import", help="CSV 또는 JSONL 파일 등록")
@@ -47,7 +54,19 @@ def main():
     root = Path.cwd()
     try:
         bundle = load_bundle(root)
-        if args.group == "answers":
+        if args.group == "check":
+            records = read_fixtures(root, bundle)
+            if args.action == "import":
+                report = prepare(root, bundle, records)
+            else:
+                if args.action == "run":
+                    replay(root, bundle, records, jobs=args.jobs,
+                           progress=lambda n, total: print(f"{n}/{total}건 실행", file=sys.stderr))
+                report = summarize(root, bundle, records)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            if report.get("verified") is False:
+                parser.exit(1)
+        elif args.group == "answers":
             if args.action == "import":
                 report = import_answers(args.db, args.file, bundle, split_seed=args.split_seed)
             else:

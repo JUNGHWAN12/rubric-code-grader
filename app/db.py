@@ -8,6 +8,10 @@ import sqlite3
 DEFAULT_DB = Path("data/grader.sqlite3")
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS dataset (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    kind TEXT NOT NULL CHECK (kind IN ('research','check'))
+);
 CREATE TABLE IF NOT EXISTS bundles (
     hash TEXT PRIMARY KEY NOT NULL,
     config TEXT NOT NULL
@@ -52,7 +56,7 @@ def save_bundle(db, digest, bundle):
 
 
 @contextmanager
-def transaction(path: Path):
+def transaction(path: Path, *, check_only=False):
     """Serialize imports and split decisions so a frozen dataset cannot grow."""
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
@@ -63,6 +67,16 @@ def transaction(path: Path):
         db.executescript(_SCHEMA)
         with db:
             db.execute("BEGIN IMMEDIATE")
+            kind = "check" if check_only else "research"
+            dataset = db.execute("SELECT kind FROM dataset WHERE id=1").fetchone()
+            if dataset is None:
+                # A pre-existing unmarked dataset is research data.
+                existing = db.execute("SELECT 1 FROM answers LIMIT 1").fetchone()
+                if check_only and existing:
+                    raise ValueError("기존 연구용 답안이 있는 DB는 점검용으로 쓸 수 없습니다.")
+                db.execute("INSERT INTO dataset VALUES (1, ?)", (kind,))
+            elif dataset["kind"] != kind:
+                raise ValueError("점검용 DB와 연구용 DB는 섞을 수 없습니다.")
             yield db
     finally:
         db.close()

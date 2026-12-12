@@ -19,7 +19,7 @@ def _unique_object(pairs):
     return result
 
 
-def _records(path):
+def read_records(path):
     suffix = path.suffix.lower()
     if suffix not in (".csv", ".jsonl"):
         raise ValueError("CSV 또는 JSONL 파일을 지정하세요.")
@@ -47,7 +47,7 @@ def _records(path):
                 yield line, row
 
 
-def _normalize(row, bundle):
+def normalize_answer(row, bundle):
     if not isinstance(row, dict) or not set(FIELDS) <= row.keys() <= set(FIELDS + ITEMS):
         raise ValueError("필수 열이 없거나 알 수 없는 열이 있습니다.")
     answer = {}
@@ -88,10 +88,14 @@ def ingest_file(db, path, bundle: dict) -> dict:
     """Import a whole file or nothing. Never overwrite a previously registered answer."""
     added = duplicates = 0
     digest = bundle_hash(bundle)
+    check_only = db.execute("SELECT kind FROM dataset WHERE id=1").fetchone()[0] == "check"
     frozen = db.execute("SELECT 1 FROM answer_split").fetchone() is not None
-    for line, row in _records(path):
+    for line, row in read_records(path):
         try:
-            answer = _normalize(row, bundle)
+            answer = normalize_answer(row, bundle)
+            is_fixture = answer["author_code"] == "AI" and answer["intended_level"] == "점검용"
+            if is_fixture != check_only:
+                raise ValueError("자료와 DB의 용도가 다릅니다. 점검용 자료는 check import로만 등록하세요.")
             fingerprint = bundle_hash(answer)
         except ValueError as error:
             raise ValueError(f"{line}행 입력 오류 — {error}") from error
