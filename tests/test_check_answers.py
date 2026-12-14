@@ -109,6 +109,11 @@ class CheckAnswersTests(unittest.TestCase):
         self.assertEqual(replay(self.root, self.bundle, records), 1)
         self.assertEqual(replay(self.root, self.bundle, records), 0)
         run.assert_called_once()
+        with patch("app.answers.check.RUNTIME", "another-runtime"):
+            self.assertEqual(summarize(self.root, self.bundle, records)["pending"], 1)
+            self.assertEqual(replay(self.root, self.bundle, records), 1)
+            self.assertEqual(replay(self.root, self.bundle, records), 0)
+        self.assertEqual(run.call_count, 2)
         result = summarize(self.root, self.bundle, records)
         self.assertEqual(result["cases"], 5)
         self.assertEqual(result["matched"], 3)

@@ -1,12 +1,11 @@
 """Run one synthetic answer in a disposable Python container."""
 
 import json
-from pathlib import Path
 import subprocess
 from uuid import uuid4
 
 
-IMAGE = "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+from app.grading.runtime import IMAGE, SANDBOX
 
 
 def run_answer(code: str, task: dict) -> dict:
@@ -14,14 +13,15 @@ def run_answer(code: str, task: dict) -> dict:
     cases = [(group, case) for group in ("C1", "C2") for case in task["tests"][group]]
     payload = {"code": code.removeprefix("\ufeff"), "inputs": [case["input"] for _, case in cases]}
     name = "rubric-" + uuid4().hex
-    sandbox = Path(__file__).with_name("_sandbox.py").read_text(encoding="utf-8")
+    if not IMAGE:
+        raise RuntimeError("먼저 python -m app image build로 실행 이미지를 준비하세요.")
     command = [
         "docker", "run", "--rm", "--name", name, "--pull=never", "-i",
         "--network=none", "--ipc=none", "--read-only", "--user=65534:65534",
         "--cap-drop=ALL", "--security-opt=no-new-privileges",
         "--memory=128m", "--memory-swap=128m", "--cpus=1", "--pids-limit=8",
         "--ulimit=core=0:0", "--ulimit=nofile=64:64",
-        IMAGE, "python", "-I", "-B", "-c", sandbox,
+        IMAGE, "python", "-I", "-B", "-c", SANDBOX,
     ]
     try:
         # Allow for Docker setup/teardown in addition to the five-second execution budget.

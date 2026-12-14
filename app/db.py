@@ -7,6 +7,17 @@ import sqlite3
 
 DEFAULT_DB = Path("data/grader.sqlite3")
 
+_TEST_RESULTS = """
+CREATE TABLE IF NOT EXISTS test_results (
+    answer_id TEXT NOT NULL REFERENCES answers(answer_id),
+    bundle_hash TEXT NOT NULL REFERENCES bundles(hash),
+    runtime TEXT NOT NULL,
+    result TEXT NOT NULL,
+    tested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (answer_id, bundle_hash, runtime)
+)
+"""
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS dataset (
     id INTEGER PRIMARY KEY CHECK (id=1),
@@ -39,13 +50,6 @@ CREATE TABLE IF NOT EXISTS answer_split (
     seed TEXT NOT NULL,
     summary TEXT NOT NULL,
     frozen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS test_results (
-    answer_id TEXT NOT NULL REFERENCES answers(answer_id),
-    bundle_hash TEXT NOT NULL REFERENCES bundles(hash),
-    result TEXT NOT NULL,
-    tested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (answer_id, bundle_hash)
 );
 CREATE TABLE IF NOT EXISTS judge_reviews (
     answer_id TEXT NOT NULL REFERENCES answers(answer_id),
@@ -105,6 +109,18 @@ def transaction(path: Path, *, check_only=False):
                 db.execute("INSERT INTO dataset VALUES (1, ?)", (kind,))
             elif dataset["kind"] != kind:
                 raise ValueError("점검용 DB와 연구용 DB는 섞을 수 없습니다.")
+            # Keep historical results but never reuse unversioned timings for a new runner.
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(test_results)")}
+            if columns and "runtime" not in columns:
+                db.execute("ALTER TABLE test_results RENAME TO test_results_v1")
+                db.execute(_TEST_RESULTS)
+                db.execute("""
+                    INSERT INTO test_results(answer_id, bundle_hash, runtime, result, tested_at)
+                    SELECT answer_id, bundle_hash, 'legacy', result, tested_at FROM test_results_v1
+                """)
+                db.execute("DROP TABLE test_results_v1")
+            elif not columns:
+                db.execute(_TEST_RESULTS)
             yield db
     finally:
         db.close()

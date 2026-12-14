@@ -11,6 +11,8 @@ from app.answers.ingest import ITEMS, ingest_file, normalize_answer, read_record
 from app.config import bundle_hash
 from app.db import transaction
 from app.grading.runner import run_answer
+from app.grading.runtime import IMAGE, RUNTIME
+from app.grading.timing import timing_summary
 
 CHECK_DB = Path("data/check.sqlite3")
 CONVERTED = Path("data/check-answers.jsonl")
@@ -84,9 +86,9 @@ def _registered(root, bundle, records):
             SELECT a.answer_id, a.task, a.code, a.cleaned_code, a.forbidden_calls, a.split,
                    a.bundle_hash, a.source_hash, t.result
             FROM answers a LEFT JOIN test_results t
-              ON a.answer_id=t.answer_id AND t.bundle_hash=?
+              ON a.answer_id=t.answer_id AND t.bundle_hash=? AND t.runtime=?
             ORDER BY a.answer_id
-        """, (digest,)).fetchall()
+        """, (digest, RUNTIME)).fetchall()
     if not rows or len(rows) != len(records):
         raise ValueError("check import로 점검용 답안을 먼저 등록하세요.")
     for row in rows:
@@ -113,9 +115,9 @@ def replay(root, bundle, records, jobs=1, progress=None):
             for i, result in enumerate(pool.map(execute, pending[start:start + jobs * 2]), start + 1):
                 with transaction(path, check_only=True) as db:
                     db.execute("""
-                        INSERT INTO test_results(answer_id, bundle_hash, result) VALUES (?, ?, ?)
-                        ON CONFLICT(answer_id, bundle_hash) DO NOTHING
-                    """, (result[0], digest, result[1]))
+                        INSERT INTO test_results(answer_id, bundle_hash, runtime, result) VALUES (?, ?, ?, ?)
+                        ON CONFLICT(answer_id, bundle_hash, runtime) DO NOTHING
+                    """, (result[0], digest, RUNTIME, result[1]))
                 if progress and (i % 50 == 0 or i == len(pending)):
                     progress(i, len(pending))
     return len(pending)
@@ -127,6 +129,7 @@ def summarize(root, bundle, records):
     stats = {task: {g: {"cases": 0, "passed": 0, "matched": 0} for g in ("C1", "C2")}
              for task in bundle["tasks"]}
     errors = Counter()
+    timed = []
     mismatches = []
     issues = []
     pending = forbidden = removed = 0
@@ -151,6 +154,7 @@ def summarize(root, bundle, records):
             counts = stats[row["task"]][group]
             expected = record[group + "_detail"]
             cases = result[group]["cases"]
+            timed.extend(cases)
             for i, (case, mark) in enumerate(zip(cases, expected, strict=True), 1):
                 actual = "O" if case["passed"] else "X"
                 counts["cases"] += 1
@@ -166,6 +170,7 @@ def summarize(root, bundle, records):
         "verified": not (pending or mismatches or issues),
         "answers": len(rows), "pending": pending, "cases": total, "matched": total - len(mismatches),
         "tasks": stats, "errors": dict(errors), "mismatches": mismatches,
+        "runtime": RUNTIME, "image": IMAGE, "timing": timing_summary(timed),
         "preprocessing_issues": issues, "forbidden_answers": forbidden,
         "inducing_comments_removed": removed, "bundle_hash": bundle_hash(bundle),
     }

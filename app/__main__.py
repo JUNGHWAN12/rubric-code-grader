@@ -14,6 +14,8 @@ from app.db import DEFAULT_DB
 from app.grading.batch import run_dev_tests
 from app.grading.preprocess import preprocess
 from app.grading.runner import run_answer
+from app.grading.runtime import IMAGE, RUNTIME, build_image
+from app.grading.timing import timing_summary
 from app.judges.batch import run_judgments
 from app.judges.client import MODELS
 from app.research.export import export_tests
@@ -22,6 +24,8 @@ from app.research.export import export_tests
 def main():
     parser = argparse.ArgumentParser(prog="python -m app")
     commands = parser.add_subparsers(dest="group", required=True)
+    image = commands.add_parser("image", help="격리 실행기 이미지 준비")
+    image.add_argument("action", choices=["build"])
     judge = commands.add_parser("judge", help="개발용 가상 답안 일괄 판정")
     batch = judge.add_subparsers(dest="action", required=True).add_parser("run")
     batch.add_argument("--split", required=True, choices=["dev"])
@@ -61,6 +65,9 @@ def main():
         parser.error("단건 실행은 --task와 함께, 일괄 실행은 --split dev만 지정하세요.")
     root = Path.cwd()
     try:
+        if args.group == "image":
+            print(json.dumps(build_image(), indent=2))
+            return
         bundle = load_bundle(root)
         if args.group == "judge":
             report = run_judgments(args.db, bundle, args.runs, args.model or MODELS,
@@ -103,11 +110,15 @@ def main():
             card = bundle["tasks"][args.task]
             code = card["reference"] if args.reference else args.code.read_text(encoding="utf-8-sig")
             checked = preprocess(args.task, code, "", tasks=bundle["tasks"])
+            result = run_answer(code, card)
             report = {
                 "task": args.task,
                 "bundle_hash": bundle_hash(bundle),
+                "image": IMAGE,
+                "runtime": RUNTIME,
+                "timing": timing_summary(c for g in result.values() for c in g["cases"]),
                 "forbidden_calls": checked.forbidden_calls,
-                **run_answer(code, card),
+                **result,
             }
             print(json.dumps(report, ensure_ascii=False, indent=2))
     except KeyboardInterrupt:

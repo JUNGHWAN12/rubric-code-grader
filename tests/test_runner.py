@@ -23,6 +23,29 @@ class RunnerTests(unittest.TestCase):
                 if key == "T1":
                     self.assertEqual(result["C2"]["cases"][0]["output"].strip(), "자료 없음")
 
+    def test_runtime_has_readable_bytecode_and_keeps_error_messages(self):
+        code = """
+import os, sys, traceback
+print(sys.dont_write_bytecode, os.access(traceback.__cached__, os.R_OK))
+value = input()
+if value == "index":
+    print([][0])
+if value == "notes":
+    error = ValueError("bad")
+    error.add_note("extra detail")
+    raise error
+if value == "custom":
+    class CustomError(Exception): pass
+    raise CustomError("bad")
+"""
+        cases = [{"input": value, "expected": "True True"}
+                 for value in ("ok", "index", "notes", "custom")]
+        result = run_answer(code, {"tests": {"C1": cases, "C2": []}})["C1"]["cases"]
+        self.assertTrue(result[0]["passed"])
+        self.assertEqual([r["error"] for r in result[1:]], ["runtime_error"] * 3)
+        self.assertEqual([r["stderr_last_line"] for r in result[1:]], [
+            "IndexError: list index out of range", "extra detail", "CustomError: bad"])
+
     def test_known_wrong_answers(self):
         for key, original, wrong, passed in [
             ("T1", "round(average, 1)", "average", (2, 2)),
