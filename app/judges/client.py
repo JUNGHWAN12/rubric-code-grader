@@ -102,10 +102,12 @@ class WorkerClient:
             raise ValueError("GRADER_BATCH_TOKEN 환경 변수를 확인하세요.")
         self.spec = worker_spec(bundle)
         self.digest = spec_hash(self.spec)
+        self.version = None
         self._http = build_opener(_NoRedirect)
 
-    def _post(self, body):
-        request = Request(self.url, data=json.dumps(body, ensure_ascii=False).encode(),
+    def _post(self, body, *, manifest=False):
+        url = self.url.removesuffix("judge") + "manifest" if manifest else self.url
+        request = Request(url, data=json.dumps(body, ensure_ascii=False).encode(),
                           headers={"User-Agent": "RubricGrader/0.1", "Content-Type": "application/json"})
         request.add_unredirected_header("Authorization", "Bearer " + self._token)
         try:
@@ -119,7 +121,7 @@ class WorkerClient:
         except (OSError, HTTPException, ValueError):
             raise WorkerError("connection_error") from None
         if status == 409:
-            raise WorkerError("spec_mismatch", status)
+            raise WorkerError("lock_mismatch" if self.version else "spec_mismatch", status)
         try:
             data = json.loads(raw)
             if not isinstance(data, dict) or len(raw) > 4 * 1024 * 1024:
@@ -141,14 +143,29 @@ class WorkerClient:
             raise WorkerError("spec_mismatch", status)
         return status, data
 
+    def verify(self, version, models):
+        status, data = self._post({}, manifest=True)
+        if (status != 200 or data.get("worker_version") != version
+                or not isinstance(data.get("models"), list)
+                or any(model not in data["models"] for model in models)):
+            raise WorkerError("lock_mismatch", status)
+        self.version = version
+
     def judge(self, item, model, task, code, explanation) -> Judgment:
         question = self.spec["questions"].get(item)
         if not question or model not in MODELS or task not in self.spec["tasks"]:
             raise ValueError("허용된 항목, 모델, 과제를 확인하세요.")
         if len(code.encode()) + len(explanation.encode()) > 16384:
             raise WorkerError("too_large")
-        status, data = self._post({"item": item, "model": model, "task": task, "spec_hash": self.digest,
-                                   "code": code, "explanation": explanation})
+        body = {"item": item, "model": model, "task": task, "spec_hash": self.digest,
+                "code": code, "explanation": explanation}
+        if self.version:
+            body["worker_version"] = self.version
+        status, data = self._post(body)
+        if self.version and data.get("worker_version") != self.version:
+            raise WorkerError("lock_mismatch", status)
+        if self.version and status == 200 and data.get("model_returned") != model:
+            raise WorkerError("model_mismatch", status, data)
         if (data.get("item") != item or data.get("model_requested") != model
                 or data.get("type") != question["type"] or not data.get("worker_version")
                 or not isinstance(data.get("request_body"), dict) or "raw_response" not in data

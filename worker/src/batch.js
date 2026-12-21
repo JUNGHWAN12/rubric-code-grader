@@ -24,10 +24,23 @@ function reject(status, error) {
   return Response.json({ error }, { status, headers });
 }
 
-function validate(body) {
+export function batchManifest(request, env) {
+  if (request.method !== "POST") return reject(405, "method_not_allowed");
+  if (!authorized(request, env.BATCH_TOKEN)) return reject(401, "bad_token");
+  if (!env.WORKER_VERSION || !env.BATCH_LIMIT) return reject(503, "not_configured");
+  const available = [...routes.keys()].filter(model =>
+    providerConfig(routes.get(model), env)?.model === model);
+  return Response.json({
+    worker_version: env.WORKER_VERSION, spec_hash: spec.spec_hash, models: available,
+  }, { headers });
+}
+
+function validate(body, version) {
+  const pinned = body && Object.hasOwn(body, "worker_version");
   if (!body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).length !== fields.length || fields.some(k => typeof body[k] !== "string"))
+      Object.keys(body).length !== fields.length + Number(pinned) || fields.some(k => typeof body[k] !== "string"))
     return reject(400, "bad_body");
+  if (pinned && body.worker_version !== version) return reject(409, "worker_mismatch");
   if (!Object.hasOwn(spec.questions, body.item)) return reject(400, "unknown_item");
   if (!routes.has(body.model)) return reject(400, "unknown_model");
   if (!Object.hasOwn(spec.tasks, body.task)) return reject(400, "unknown_task");
@@ -85,7 +98,7 @@ export async function judgeBatch(request, env, send = fetch) {
   if (request.method !== "POST") return reject(405, "method_not_allowed");
   if (!authorized(request, env.BATCH_TOKEN)) return reject(401, "bad_token");
   const body = await request.json().catch(() => null);
-  const invalid = validate(body);
+  const invalid = validate(body, env.WORKER_VERSION);
   if (invalid) return invalid;
 
   const { item, model } = body;

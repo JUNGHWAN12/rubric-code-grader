@@ -1,6 +1,6 @@
 import spec from "./spec.json" with { type: "json" };
 import { providerConfig, decisionRequest, decisionScores, levelProbabilities, modelRecord } from "./providers.js";
-import { judgeBatch } from "./batch.js";
+import { batchManifest, judgeBatch } from "./batch.js";
 
 export { levelProbabilities };
 
@@ -145,7 +145,9 @@ export async function judge(request, env, send = fetch) {
 }
 export default {
   fetch(request, env) {
-    return new URL(request.url).pathname === "/v1/judge"
+    const path = new URL(request.url).pathname;
+    if (path === "/v1/manifest") return batchManifest(request, env);
+    return path === "/v1/judge"
       ? judgeBatch(request, env)
       : judge(request, env);
   },

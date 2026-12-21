@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS judge_attempts (
     item TEXT NOT NULL,
     model TEXT NOT NULL,
     bundle_hash TEXT NOT NULL REFERENCES bundles(hash),
+    lock_id TEXT NOT NULL DEFAULT '',
     run INTEGER NOT NULL CHECK (run > 0),
     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     finished_at TEXT,
@@ -76,8 +77,6 @@ CREATE TABLE IF NOT EXISTS judge_attempts (
     review TEXT,
     model_changed INTEGER NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS judge_final_key
-    ON judge_attempts(answer_id, item, model, bundle_hash, run) WHERE state='final';
 CREATE VIEW IF NOT EXISTS judgments AS SELECT * FROM judge_attempts WHERE state='final';
 """
 
@@ -109,6 +108,11 @@ def transaction(path: Path, *, check_only=False):
                 db.execute("INSERT INTO dataset VALUES (1, ?)", (kind,))
             elif dataset["kind"] != kind:
                 raise ValueError("점검용 DB와 연구용 DB는 섞을 수 없습니다.")
+            if "lock_id" not in {row["name"] for row in db.execute("PRAGMA table_info(judge_attempts)")}:
+                db.execute("ALTER TABLE judge_attempts ADD COLUMN lock_id TEXT NOT NULL DEFAULT ''")
+                db.execute("DROP INDEX IF EXISTS judge_final_key")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS judge_final_by_lock
+                          ON judge_attempts(answer_id,item,model,bundle_hash,run,lock_id) WHERE state='final'""")
             # Keep historical results but never reuse unversioned timings for a new runner.
             columns = {r["name"] for r in db.execute("PRAGMA table_info(test_results)")}
             if columns and "runtime" not in columns:

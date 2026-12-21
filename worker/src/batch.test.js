@@ -59,6 +59,7 @@ test("invalid requests never reach the upstream service", async () => {
     [request({ model: "jev-latest" }), env, 400, "unknown_model"],
     [request({ model: "toString" }), env, 400, "unknown_model"],
     [request({ spec_hash: "old" }), env, 409, "spec_mismatch"],
+    [request({ worker_version: "b".repeat(40) }), env, 409, "worker_mismatch"],
     [request({ code: "가".repeat(5461), explanation: "ab" }), env, 413, "too_large"],
     [request(), { ...env, BATCH_LIMIT: { limit: async () => ({ success: false }) } }, 429, "rate_limited"],
     [request(), { ...env, BATCH_LIMIT: undefined }, 503, "not_configured"],
@@ -69,6 +70,18 @@ test("invalid requests never reach the upstream service", async () => {
     assert.deepEqual(await res.json(), { error });
   }
   assert.equal(calls, 0);
+});
+
+test("authenticated deployment check exposes only version, spec and configured model IDs", async () => {
+  const url = "https://example.test/v1/manifest";
+  const post = (auth) => new Request(url, { method: "POST", headers: auth });
+  assert.equal((await worker.fetch(post({}), env)).status, 401);
+  const res = await worker.fetch(post(headers), { ...env, JEV_MODEL: "unknown" });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    worker_version: env.WORKER_VERSION, spec_hash: spec.spec_hash, models: models.slice(1),
+  });
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
 });
 
 test("the UTF-8 limit is inclusive and the batch rate key is independent", async () => {

@@ -43,7 +43,9 @@ Q2 문구와 선택지는 [질문 명세](../config/question_spec.yaml)에서 �
 
 ### 요청과 기록
 
-인증 헤더는 `Authorization: Bearer <BATCH_TOKEN>`, 본문은 `application/json`입니다. 아래 여섯 필드만 문자열로 보냅니다. 질문 문구와 API 주소는 서버에서 결정합니다.
+인증 헤더는 `Authorization: Bearer <BATCH_TOKEN>`, 본문은 `application/json`입니다. [잠금 후](../docs/validation.md)에는 먼저 같은 인증으로 `POST /v1/manifest`에 빈 JSON 객체를 보냅니다. 공급사에 접속하지 않고 Worker 커밋, 명세 해시와 설정된 모델 ID를 확인합니다.
+
+`POST /v1/judge`에는 아래 여섯 필드를 문자열로 보냅니다. 잠금 후에는 `worker_version`도 함께 보내며 배포 커밋이 다르면 공급사를 호출하기 전에 거절합니다. 질문 문구와 API 주소는 서버에서 결정합니다.
 
 | 필드 | 값 |
 | --- | --- |
@@ -61,7 +63,7 @@ Q2 문구와 선택지는 [질문 명세](../config/question_spec.yaml)에서 �
 | HTTP | 처리 |
 | --- | --- |
 | 400·401·405 | 본문 형식, 항목·모델·과제 ID, 토큰, 요청 방법 확인 |
-| 409 | `spec_mismatch`가 나오면 중단하고 PC와 Worker 명세를 대조 |
+| 409 | `spec_mismatch` 또는 `worker_mismatch`가 나오면 중단하고 PC와 Worker 명세·배포 판을 대조 |
 | 413·429 | 입력 크기 초과 또는 일괄 판정 한도 도달 |
 | 503 | 공급사 키, 고정 모델 설정, 빌드 정보 또는 호출 제한 설정 확인 |
 | 422·502 | 공급사 판정 거절 또는 공급사 오류. 원시 응답을 함께 반환하며 응답을 받지 못하면 null |
